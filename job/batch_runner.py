@@ -314,6 +314,10 @@ def create_mock_scheduler():
     return scheduler
 
 
+# 실전 계좌 조회 잡(kt00018) 시작 위상 오프셋(초) — create_scheduler()의 v8_buy 등록부 주석 참고
+V8_EXIT_OFFSET_SEC, TRAILING_OFFSET_SEC, V8_BUY_OFFSET_SEC = 0, 10, 20
+
+
 def create_scheduler():
     global scheduler, executors
     # 2026-08-28: run_mock.py는 계좌/전략 배너 + 잡 목록을 찍는데 실계좌 쪽엔 없어서 뭐가 뜬
@@ -472,7 +476,8 @@ def create_scheduler():
     #      실전 전환 전 반드시 KIWOOM_ENV=mock으로 먼저 검증할 것 (auto_trading/kiwoom_trailing_stop.py 상단 주석 참고)
     scheduler.add_job(
         run_kiwoom_trailing_stop,
-        trigger=IntervalTrigger(seconds=30),
+        trigger=IntervalTrigger(seconds=30, start_date=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
+                                + datetime.timedelta(seconds=30 + TRAILING_OFFSET_SEC)),   # 위상 분산: 아래 v8_buy 주석
         id="kiwoom_trailing_stop_30s",
         executor="trading",
         replace_existing=True,
@@ -559,14 +564,21 @@ def create_scheduler():
         trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=55),
         id="v8_screen", executor="trading", replace_existing=True,
     )
+    # 2026-11-20: 시작 위상 분산. 세 잡(v8_exit 30초 / 실전 트레일링 30초 / v8_buy 60초)이 모두 같은
+    # 초에 시작해 kt00018(계좌평가잔고)을 동시에 불러 매번 429 재시도가 났다. IntervalTrigger는
+    # start_date 기본값이 '지금+주기'라 위상이 서버 시작 시각에 고정되므로, 명시적으로 오프셋을 준다.
+    # 주기·로직은 그대로고 시작 시각만 어긋난다(청산 v8_exit 0초 / 트레일링 +10초 / 매수 +20초).
+    _now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
+    print(f"[스케줄] 실전 계좌 조회 잡 위상 분산: v8_exit 30초(+{V8_EXIT_OFFSET_SEC}초) / "
+          f"트레일링 30초(+{TRAILING_OFFSET_SEC}초) / v8_buy 60초(+{V8_BUY_OFFSET_SEC}초)")
     scheduler.add_job(
         run_v8_buy,
-        trigger=IntervalTrigger(seconds=60),
+        trigger=IntervalTrigger(seconds=60, start_date=_now + datetime.timedelta(seconds=60 + V8_BUY_OFFSET_SEC)),
         id="v8_buy", executor="trading", replace_existing=True,
     )
     scheduler.add_job(
         run_v8_exit,
-        trigger=IntervalTrigger(seconds=30),
+        trigger=IntervalTrigger(seconds=30, start_date=_now + datetime.timedelta(seconds=30 + V8_EXIT_OFFSET_SEC)),
         id="v8_exit", executor="trading", replace_existing=True,
     )
     # peak 갱신도 당일 확정 고가가 필요하므로 15:50 갱신분 뒤에 둔다(스크리닝보다 먼저).
