@@ -230,8 +230,11 @@ def is_krx_aftermarket_open() -> bool:
 def env_path(path: str, env: Optional[str] = None) -> str:
     """상태·이력 파일 경로에 KIWOOM_ENV를 붙여 모의/실전을 분리한다.
 
-        logs/kiwoom_trading/trades.jsonl → trades_real.jsonl   (KIWOOM_ENV=real)
-                                         → trades_mock.jsonl   (KIWOOM_ENV=mock)
+        logs/kiwoom_trading/trades.jsonl → trades_real.jsonl            (KIWOOM_ENV=real)
+                                         → trades_mock_<모의계좌번호>.jsonl (KIWOOM_ENV=mock, 2026-11-22~)
+
+    모의는 계좌번호까지 붙는다(account_file_tag 참고). 그 전 파일(trades_mock.jsonl 등 계좌번호 없는 것)은
+    이전 모의 계좌의 기록으로 보관만 되고 더는 읽히지 않는다.
 
     ⚠️ 분리하지 않으면 모의계좌 상태가 실전 매매를 조종한다. 2026-08-14 실전 전환 당일
        kiwoom_trailing_state.json에 남아 있던 모의 포지션 상태(후성 093370: peak_rate 11.86%,
@@ -241,7 +244,28 @@ def env_path(path: str, env: Optional[str] = None) -> str:
     root, ext = os.path.splitext(path)
     if env is not None and env not in _ENV_CONFIG:
         raise ValueError('알 수 없는 KIWOOM 환경: {!r}'.format(env))
-    return f'{root}_{env or KIWOOM_ENV}{ext}'
+    e = env or KIWOOM_ENV
+    tag = account_file_tag(e)
+    return f'{root}_{e}_{tag}{ext}' if tag else f'{root}_{e}{ext}'
+
+
+def account_file_tag(env: Optional[str] = None) -> str:
+    """모의 계좌별 기록 분리용 파일 태그 (2026-11-22). 모의(mock)만 계좌번호를 붙인다.
+
+        trades_mock.jsonl → trades_mock_81321234.jsonl   (KIWOOM_MOCK_ACNT_NO=81321234)
+
+    왜: 모의 App Key/계좌가 바뀔 때(키 만료·재신청) 이전 계좌의 거래이력·자산 기준점·포지션 상태가
+    새 계좌 기록에 섞이면 수익률이 틀리고, 이전 계좌 포지션 상태가 새 계좌를 조종한다.
+    계좌번호가 바뀌면 파일명이 달라져 새 계좌는 빈 기록으로 시작하고, 이전 계좌 파일은 그대로 남는다.
+    (접근 토큰은 매일 바뀌는 값이라 기준으로 쓰지 않는다 — 기준은 계좌번호.)
+    실전(real)은 계좌 교체 계획이 없고 기존 파일을 그대로 써야 하므로 태그를 붙이지 않는다.
+    계좌번호가 .env에 없으면 빈 문자열(= 예전 파일명)로 폴백한다.
+    """
+    e = env or KIWOOM_ENV
+    if e != 'mock':
+        return ''
+    raw = os.environ.get(_ENV_CONFIG[e]['acnt_no_env']) or ''
+    return ''.join(ch for ch in raw if ch.isalnum())
 
 
 _TRADING_LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

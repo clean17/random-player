@@ -1512,6 +1512,9 @@ def log_config():
         ANOMALY_RATE * 100, AFTERMARKET_SELL_SLIPPAGE * 100)
     _log.info('KRX 휴장일 캘린더: %d일 로드(API 자동갱신, kiwoom_api.refresh_krx_holidays) 오늘(%s) 거래일=%s',
               len(KRX_HOLIDAYS), datetime.date.today().isoformat(), is_krx_business_day())
+    # 2026-11-22: 모의는 기록 파일이 계좌번호별로 나뉜다 — 재시작 후 이 줄의 파일명으로 새 계좌 적용을 확인
+    _log.info('기록 파일(계좌별 분리): 거래이력=%s 자산기준점=%s 상태=%s',
+              os.path.basename(TRADES_FILE), os.path.basename(BASELINE_FILE), os.path.basename(STATE_FILE))
 
 
 def run_cycle():

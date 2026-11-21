@@ -69,9 +69,9 @@
 | 매수 | v8 지정가 (15:55 스크리닝 / 60초 발주) | **fire 15:21 동시호가 시장가** |
 | 청산 | v8 exit + trailing(잔존분, 손절-6%/트레일링 OFF/15영업일) | **trailing (손절-6%/트레일링 OFF/15영업일)** |
 | 계좌 | 62959708 | 81328703 |
-| 거래이력 | `trades_real.jsonl` | `trades_mock.jsonl` |
+| 거래이력 | `trades_real.jsonl` | `trades_mock_<모의계좌번호>.jsonl` (2026-11-22~ 계좌별 분리, 계좌번호 없는 `trades_mock.jsonl`은 이전 계좌 보관본) |
 | 로그 | `trading.log` | **`trading_mock.log`** |
-| 상태파일 | `*_real.json` | `*_mock.json` |
+| 상태파일 | `*_real.json` | `*_mock_<모의계좌번호>.json` (자산 기준점·트레일링/fire 상태 등 모의 파일 전부 계좌별) |
 
 **별도 프로세스인 이유**: `kiwoom_fire_strategy` / `kiwoom_trailing_stop` 이 import 시점에 계좌번호와
 상태파일 경로를 모듈 상수로 굳힌다. 한 프로세스에서 두 환경을 돌리려면 그 상수를 환경별
