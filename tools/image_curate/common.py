@@ -132,6 +132,8 @@ CACHE_BACKUP_KEEP = 10      # embed.py 실행할 때마다 생김(약 11MB)
 # 구조: TRASH_DIR/dup_YYYYmmdd_HHMMSS/<파일>, 자르기 원본 백업은 .../origin/<파일>
 # 다른 갤러리 1차 분류(2026-11-03, dir=image2)용 특징 캐시 — 다시 만들 수 있어 백업하지 않는다
 SCREEN_FEAT_PATH = os.path.join(CACHE_DIR, 'image2_feat.npz')
+# crop_dups.py 결과 — 자른/확대한 버전 ↔ 원본 쌍(국소 특징 정합 검증). 다시 만들 수 있어 백업하지 않는다
+CROP_PATH = os.path.join(CACHE_DIR, 'crop_pairs.json')
 TRASH_DIR = r'F:\image_curate_trash'
 
 

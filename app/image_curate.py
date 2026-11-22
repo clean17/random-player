@@ -6,7 +6,8 @@ refine 이미지 중 취향과 먼/점수 낮은 이미지를 골라 보관함(r
 탭
   후보    종합 점수 하위(gif 제외). 기본값 '유지' — 뺄 이미지만 눌러 '제거'로 바꾸고 확정한다(2026-11-02 변경).
           판정은 labels.json 에 쌓이고, 쌓인 판정으로 취향 모델(tools/image_curate/scoring.py)을 학습해 다음 후보를 고른다.
-  중복    근접중복 그룹(CLIP 유사도 ≥ 0.97). 기본값 '유지' — 별로인 것만 눌러 '제거'.
+  중복    근접중복 그룹(CLIP 유사도 ≥ 0.97) + 자른/확대한 버전 ↔ 원본(2026-11-23, tools/image_curate/crop_dups.py —
+          CLIP 0.87~0.96 이라 위 기준에 안 걸리던 것을 특징 정합·픽셀 상관으로 확인). 기본값 '유지' — 별로인 것만 눌러 '제거'.
           중복 정리는 '둘 중 덜 나은 쪽'이라 취향 학습에는 쓰지 않는다(src='dup').
           그룹별 '중복 아님 · 모두 유지'는 not_dup.json 에 쌍으로 기록해 다시 묶지 않는다(학습 무관).
           후보 탭 카드의 '≈'로 그 이미지와 가장 비슷한 SIM_TOP 장을 찾아 중복 탭 맨 위 그룹으로 보낼 수 있다(sim_groups.json).
@@ -31,7 +32,11 @@ numpy 로만 읽는다. 캐시에 없는 파일은 건너뛴다.
     (근거: tools/image_curate/scoring.py 모듈 설명). 둘 다 바뀐 파일만 계산 — 몇 장이면 합쳐 20~30초.
   - 갤러리에서 move → refine 으로 옮기거나 refine 갤러리에서 자르면 app/image.py 가 schedule_embed() 를 부른다.
     마지막 요청 후 EMBED_DEBOUNCE 초 뒤에 한 번만 돈다.
+
+2026-11-23
+  - features.py 다음에 crop_dups.py(자른/확대 중복, CPU)도 이어서 돌린다 — _gpu_lock 없이. 바뀐 쌍만 계산.
 """
+import contextlib
 import os
 import shutil
 import subprocess
@@ -52,7 +57,7 @@ from app import image as image_mod
 from app.image import IMAGE_DIR2, REF_IMAGE_DIR, safe_path_join, _carry_crop_origin
 from app.motion_photo import MOTION_SUFFIX, OLD_MOTION_SUFFIXES
 from tools.image_curate import scoring
-from tools.image_curate.common import (CACHE_PATH, FEAT_PATH, LABELS_BACKUP_KEEP, LABELS_PATH, PROJECT_ROOT,
+from tools.image_curate.common import (CACHE_PATH, CROP_PATH, FEAT_PATH, LABELS_BACKUP_KEEP, LABELS_PATH, PROJECT_ROOT,
                                        ARCHIVE_SUBDIR, REVIEW_SUBDIR, SCREEN_FEAT_PATH, TRASH_DIR,
                                        list_images_recursive, backup_file, base_name, list_images, load_cache,
                                        load_feat)
@@ -101,12 +106,15 @@ def _mtime(p: str) -> float:
 
 # ── 임베딩 갱신(embed.py 를 별도 프로세스로) ───────────────────────────────────
 _EMBED_PY = os.path.join(PROJECT_ROOT, 'venv_imgml', 'Scripts', 'python.exe')
-_EMBED_SCRIPTS = [os.path.join(PROJECT_ROOT, 'tools', 'image_curate', n) for n in ('embed.py', 'features.py')]
+_EMBED_SCRIPTS = [os.path.join(PROJECT_ROOT, 'tools', 'image_curate', n)
+                  for n in ('embed.py', 'features.py', 'crop_dups.py')]
+_CPU_SCRIPTS = ('crop_dups.py',)   # GPU 를 안 쓴다 — _gpu_lock 없이(image2 1차 분류를 기다리게 하지 않는다)
 _EMBED_LOG = os.path.join(os.path.dirname(LABELS_PATH), 'embed.log')
 _EMBED_TIMEOUT = 3600
 EMBED_DEBOUNCE = 60   # 갤러리 이동·자르기 후 이 시간(초) 동안 추가 요청이 없으면 실행
 _embed_lock = threading.Lock()
 _gpu_lock = threading.Lock()      # GPU 를 쓰는 하위 프로세스는 한 번에 하나(refine 갱신 / image2 1차 분류)
+_nolock = contextlib.nullcontext()
 _embed = {'running': False, 'again': False, 'rc': None, 'error': None, 'started': None, 'ended': None}
 _debounce = {'timer': None}
 
@@ -160,7 +168,8 @@ def _embed_worker() -> None:
                     lf.write('\n=== %s %s\n' % (datetime.now().isoformat(timespec='seconds'), sname))
                     lf.flush()
                     try:
-                        with _gpu_lock:     # image2 1차 분류 계산과 GPU(8GB)를 동시에 쓰지 않는다
+                        # image2 1차 분류 계산과 GPU(8GB)를 동시에 쓰지 않는다(CPU 전용 스크립트는 예외)
+                        with (_nolock if sname in _CPU_SCRIPTS else _gpu_lock):
                             p = subprocess.run(
                                 [_EMBED_PY, script, '--dir', REF_IMAGE_DIR], cwd=PROJECT_ROOT,
                                 stdout=lf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -465,7 +474,16 @@ def api_dups():
     stored, spairs = _stored_dup_pairs(st)
     all_names = names + [n for n, _sub in stored]
     pairs = np.concatenate([st['sc']['pairs'], spairs]) if len(spairs) else st['sc']['pairs']
+    # 2026-11-23: 자른/확대한 버전 ↔ 원본(CLIP 0.87~0.96 이라 위 기준에 안 걸림) — crop_dups.py 가 픽셀로 확인한 쌍
+    pos = {nm: i for i, nm in enumerate(all_names)}
+    cp =[(pos[a], pos[b]) for a, b in _load_crop_pairs() if a in pos and b in pos]
+    if cp:
+        cp_arr = np.array(cp, dtype=int)
+        pairs = np.concatenate([pairs, cp_arr]) if len(pairs) else cp_arr
     nd = _load_not_dup()
+    # '중복 아님'·유사 검색 그룹과 겹치는 자르기 쌍은 아래에서 빠지므로 표시도 같은 기준으로
+    crop_idx = {k for i, j in cp if _pair_key(all_names[i], all_names[j]) not in nd
+                and i not in in_sim and j not in in_sim for k in (i, j)}
     if (nd or in_sim) and len(pairs):
         # 유사 검색 그룹에 이미 나온 이미지는 일반 중복 그룹에서 뺀다(같은 카드가 두 번 나오지 않게)
         pairs = pairs[[_pair_key(all_names[i], all_names[j]) not in nd and i not in in_sim and j not in in_sim
@@ -475,14 +493,37 @@ def api_dups():
 
     def item(i):
         if i < n:
-            return dict(_item(st, i), where='refine')
-        nm, sub = stored[i - n]
-        return {'name': nm, 'where': 'review' if sub == REVIEW_SUBDIR else 'archive',
-                'aes': round(float(st['aes_all'][st['idx_by_base'][nm]]), 2), 'sim': None, 'model': None,
-                'v': image_mod.img_v('refine', sub + '/' + nm)}
+            it = dict(_item(st, i), where='refine')
+        else:
+            nm, sub = stored[i - n]
+            it = {'name': nm, 'where': 'review' if sub == REVIEW_SUBDIR else 'archive',
+                  'aes': round(float(st['aes_all'][st['idx_by_base'][nm]]), 2), 'sim': None, 'model': None,
+                  'v': image_mod.img_v('refine', sub + '/' + nm)}
+        if i in crop_idx:
+            it['crop'] = True     # 카드에 '자른 버전' 표시 — 그룹이 자르기/확대 일치로 묶였다
+        return it
     # 그룹 안: refine 이미지 먼저(미적 점수 높은 순), 보관함 이미지는 뒤에
     out = [sorted([item(i) for i in g], key=lambda x: (x['where'] != 'refine', -x['aes'])) for g in groups]
-    return jsonify({'groups': out, 'sim_groups': sim_out, 'thr': scoring.DUP_THR, 'sim_top': SIM_TOP})
+    return jsonify({'groups': out, 'sim_groups': sim_out, 'thr': scoring.DUP_THR, 'sim_top': SIM_TOP,
+                    'n_crop': len(cp)})
+
+
+_crop_cache = {'mtime': None, 'pairs': []}
+
+
+def _load_crop_pairs() -> List[Tuple[str, str]]:
+    """crop_dups.py 결과 중 일치(ok) 쌍의 파일명. 파일이 없거나 깨졌으면 빈 목록(중복 탭은 CLIP 쌍만으로 동작)."""
+    m = _mtime(CROP_PATH)
+    if _crop_cache['mtime'] != m:
+        out = []
+        try:
+            with open(CROP_PATH, 'r', encoding='utf-8') as f:
+                d = json.load(f)
+            out = [tuple(k.split('\t', 1)) for k, r in d.get('pairs', {}).items() if r.get('ok') and '\t' in k]
+        except (OSError, ValueError, AttributeError):
+            pass
+        _crop_cache['mtime'], _crop_cache['pairs'] = m, out
+    return _crop_cache['pairs']
 
 
 def _stored_dup_pairs(st: Dict, block: int = 1024):
