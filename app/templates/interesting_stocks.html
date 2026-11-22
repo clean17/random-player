@@ -2442,7 +2442,9 @@
             // 404였다(직접 fetch로 확인 — 리다이렉트만 있고 실제 문서는 없음). 원문에
             // 직접 갈 방법이 없어 최선책으로 네이버 뉴스 검색(일반 웹검색보다 실제 기사가
             // 위에 뜰 확률이 높음)으로 보낸다 — 완벽한 원문 링크는 아니라는 한계는 남는다.
-            const newsHtml = (p.news || []).slice(0, 2).map(n => {
+            // 2026-11-18: 최신 기사가 위로(시간 내림차순). 시각이 없거나 깨진 기사는 맨 뒤
+            const newsTs = n => { const t = n && n.created_at ? new Date(n.created_at).getTime() : NaN; return isNaN(t) ? -Infinity : t; };
+            const newsHtml = [...(p.news || [])].sort((a, b) => newsTs(b) - newsTs(a)).slice(0, 2).map(n => {
                 // 뉴스 제목/매체/링크는 외부(Google News RSS) 값이라 innerHTML에 넣기 전에 이스케이프한다.
                 const escHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
                 const title = n.title ?? '';
@@ -2450,8 +2452,11 @@
                 // 없으면 예전처럼 네이버 뉴스 검색으로 보낸다.
                 const url = n.url || `https://search.naver.com/search.naver?where=news&query=${encodeURIComponent(title)}`;
                 const d = n.created_at ? new Date(n.created_at) : null;
-                const dateText = d && !isNaN(d) ? d.toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-                return `<div class="ms-pick-news-item"><a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">${escHtml(title)}</a> <span class="ms-pick-news-source">${escHtml(n.source)} · ${dateText}</span></div>`;
+                // 2026-11-18: "제목 매체 · 11. 13. 오후 17:30" → "[11/13 17:30] 제목 (매체)" (toLocaleString 은 오후+24시가 섞여 나왔다)
+                const p2 = v => String(v).padStart(2, '0');
+                const dateText = d && !isNaN(d) ? `[${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}]` : '';
+                const srcText = n.source ? `(${escHtml(n.source)})` : '';
+                return `<div class="ms-pick-news-item">${dateText ? `<span class="ms-pick-news-source">${dateText}</span> ` : ''}<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">${escHtml(title)}</a> <span class="ms-pick-news-source">${srcText}</span></div>`;
             }).join('') || '-';
             const labelClass = (p.label === '적극매수' || p.label === '매수') ? 'ms-positive' : '';
             return `
