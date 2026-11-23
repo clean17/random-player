@@ -275,6 +275,13 @@ POS_CAP_DIVISOR = 10 if _IS_MOCK else BUY_SLOTS  # 종목당 상한 = 매수한�
                            # 상한을 다시 풀려면 기대값이 확실히 플러스임을 먼저 입증해야 한다.
                            # reserved가 20개 이하인 동안 이 값(=BUY_SLOTS)은 아래 순차 재분배를
                            # 무력화해 2026-08-11 이전 동작과 정확히 같아진다.
+POS_CAP_ASSET_RATIO = 0.025 if _IS_MOCK else None   # 2026-11-23 mock: 종목당 상한 = 총자산 × 2.5%.
+                           # 종전(현금×90%÷10)은 기준이 '남은 현금'이라 첫날 10종목에 현금 81%를 쓰고
+                           # 2~9일엔 남은 현금이 줄어 콩알만큼만 사는 구조였다(사용자 지적). 총자산 기준
+                           # 고정 비중이면 10일 보유 로테이션에서 매일 비슷한 금액이 들어간다.
+                           # 2.5% ≈ 하루 평균 4종목 × 10일 = 동시 보유 40종목(MAX_TOTAL_HOLDINGS)에 맞춘 값.
+                           # 하루 매수 수는 실측 전 추정치 — 모의 실측 후 재조정. 총 매수는 여전히
+                           # deploy_limit(주문가능현금×CASH_DEPLOY_RATIO)로 제한된다. None이면 종전 방식.
 COOLDOWN_DAYS = 2          # 같은 종목 재매수 금지 기간. 1일에 샀으면 3일에 재매수 가능. 3→2
                            # (아래 조건이 "<"라서: diff=(오늘-마지막매수일).days, diff < 2이면 skip.
                            #  1일 매수 → 2일 diff1 skip, 3일 diff2 → 재매수 허용)
@@ -485,9 +492,10 @@ def log_config():
     같은 목적). ⚠️ 상수를 하나라도 추가/변경하면 이 함수도 같이 갱신할 것."""
     _log.info(
         'fire 매수 설정: CASH_DEPLOY_RATIO=%.0f%% '
-        'BUY_SLOTS=%d POS_CAP_DIVISOR=%d COOLDOWN_DAYS=%d일 REBUY_PROFIT_CAP=%.0f%% '
+        'BUY_SLOTS=%d POS_CAP_DIVISOR=%d POS_CAP_ASSET_RATIO=%s COOLDOWN_DAYS=%d일 REBUY_PROFIT_CAP=%.0f%% '
         'MAX_TOTAL_HOLDINGS=%s | 매수대상=v2 %s ∪ 직접체크 (추천 유효 %d분)',
         CASH_DEPLOY_RATIO * 100, BUY_SLOTS, POS_CAP_DIVISOR,
+        ('총자산의 %.1f%%' % (POS_CAP_ASSET_RATIO * 100)) if POS_CAP_ASSET_RATIO is not None else '없음(한도/분모)',
         COOLDOWN_DAYS, REBUY_PROFIT_CAP * 100, MAX_TOTAL_HOLDINGS, '/'.join(PICKS_BUY_LABELS), PICKS_MAX_AGE_MIN)
 
 
@@ -578,7 +586,10 @@ def run_fire_buy_cycle(candidates_end_date: Optional[datetime.date] = None):
     deploy_limit = max(0.0, cash) * CASH_DEPLOY_RATIO
     # 종목당 상한 (2026-08-11 도입). 재분배가 소수 종목에 몰리는 것을 막는 안전장치이자
     # 실질 사이징 기준. 근거는 위 docstring '사이징 재검증' 참고.
-    pos_cap = deploy_limit / POS_CAP_DIVISOR if POS_CAP_DIVISOR > 0 else deploy_limit
+    if POS_CAP_ASSET_RATIO is not None and summary['total_asset'] > 0:
+        pos_cap = min(deploy_limit, summary['total_asset'] * POS_CAP_ASSET_RATIO)
+    else:
+        pos_cap = deploy_limit / POS_CAP_DIVISOR if POS_CAP_DIVISOR > 0 else deploy_limit
     deployed = 0.0
 
     if pos_cap <= 0:
@@ -641,7 +652,9 @@ def run_fire_buy_cycle(candidates_end_date: Optional[datetime.date] = None):
                   f'보유수익률상한 {skipped_profit_cap}종목 '
                   f'제외 후 {len(ranked)}종목) / '
                   f'가용현금 {cash:,.0f}원 → 매수한도 {deploy_limit:,.0f}원({CASH_DEPLOY_RATIO:.0%}), '
-                  f'종목당 상한 {pos_cap:,.0f}원(한도/{POS_CAP_DIVISOR}), 최대 {BUY_SLOTS}종목')
+                  f'종목당 상한 {pos_cap:,.0f}원('
+                  f'{"총자산×%.1f%%" % (POS_CAP_ASSET_RATIO * 100) if POS_CAP_ASSET_RATIO is not None else "한도/%d" % POS_CAP_DIVISOR}'
+                  f'), 최대 {BUY_SLOTS}종목')
 
     skipped_price = 0   # 배정 예산으로 1주도 못 사 건너뛴 종목 수 (사후 진단용)
 
@@ -765,7 +778,8 @@ if __name__ == '__main__':
         cands = sorted(get_v2_buy_candidates(), key=lambda c: c['points'], reverse=True)
         print(f'매수 대상(v2 {"/".join(PICKS_BUY_LABELS)} ∪ 직접 체크) {len(cands)}건 '
               f'(매수한도=가용현금의 {CASH_DEPLOY_RATIO:.0%}, '
-              f'종목당 상한=한도/{POS_CAP_DIVISOR}, 최대 {BUY_SLOTS}종목)')
+              f'종목당 상한={"총자산×%.1f%%" % (POS_CAP_ASSET_RATIO * 100) if POS_CAP_ASSET_RATIO is not None else "한도/%d" % POS_CAP_DIVISOR}, '
+              f'최대 {BUY_SLOTS}종목)')
         for i, c in enumerate(cands, 1):
             ref = (f' 신고가대비 {c["dist_20d_high"]:+.1f}% 당일 {c["ret_1d"]:+.1f}%'
                    if c['dist_20d_high'] is not None else ' (pkl 오늘자 없음)')
