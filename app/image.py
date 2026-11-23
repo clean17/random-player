@@ -866,6 +866,46 @@ def _ai_upscale(region, out_w, out_h):
     return out
 
 
+# ── AI 결과와 원본 확대 섞기(2026-11-23 사용자 선택 — "⑥ 엣지 AI 70% + 피부결 1.8배") ──────────────
+# AI 100% 는 피부·천의 결을 지워 인위적으로 매끈해진다는 피드백. 흐린 refine 자르기 20장(선명도 하위, 19~29 / 중앙값 261)으로
+# 1:1 비교를 반복해 사용자가 직접 골랐다(tools/upscale_test.py, logs/upscale_test/20261123_214658):
+#   AI 60%+원본 40% 블렌드 → 여전히 매끈 / AI+원본 질감 재주입 → 피부결 과함 / 엣지만 AI → 채택 기반.
+#   엣지 AI 비중 100→90→85→80→75→70 중 70, 평평한 면 원본 결 강조 1.5→1.6→1.7→1.8배 중 1.8.
+#   국소 대비(음영) 강조는 "나이 들어 보인다"로 제외.
+# 윤곽·머리카락(엣지 마스크)은 AI 70% + 원본 확대 30%, 평평한 면은 원본 확대 + 원본 미세 결(고주파) 0.8배 추가.
+_AI_EDGE_WEIGHT = 0.7        # 엣지에서 AI 비중
+_AI_FLAT_DETAIL = 0.8        # 평평한 면에 더하는 원본 고주파 배율(1 + 0.8 = 결 1.8배)
+
+
+def _ai_blend(ai_img, region, out_w, out_h):
+    """AI 결과(ai_img, out 크기)를 원본 확대본과 엣지 마스크로 섞는다. 투명도는 ai_img 의 것을 유지한다."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    scale = out_w / float(region.width)
+    base = region.convert('RGB').resize((out_w, out_h), Image.BICUBIC if out_w > region.width else Image.LANCZOS)
+    A = np.asarray(ai_img.convert('RGB'), dtype=np.float32)
+    B = np.asarray(base, dtype=np.float32)
+    # 엣지 마스크: 밝기 기울기 상위 30%~5% 구간을 0→1 로, 부드럽게 번지게(피부·천 잔결은 0 쪽)
+    g = np.asarray(base.convert('L').filter(ImageFilter.GaussianBlur(max(1.0, scale * 0.5))), dtype=np.float32)
+    gx = np.zeros_like(g)
+    gy = np.zeros_like(g)
+    gx[:, 1:-1] = g[:, 2:] - g[:, :-2]
+    gy[1:-1, :] = g[2:, :] - g[:-2, :]
+    mag = np.hypot(gx, gy)
+    lo, hi = np.percentile(mag, 70), np.percentile(mag, 95)
+    m = np.clip((mag - lo) / max(hi - lo, 1e-3), 0, 1)
+    m = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(max(2.0, scale))),
+                   dtype=np.float32)[..., None] / 255.0
+    # 원본 미세 결: 원본 1픽셀이 확대본에서 차지하는 크기 정도의 고주파
+    hp = B - np.asarray(base.filter(ImageFilter.GaussianBlur(max(0.8, scale * 0.6))), dtype=np.float32)
+    w = _AI_EDGE_WEIGHT * m
+    mix = w * A + (1 - w) * B + (1 - m) * _AI_FLAT_DETAIL * hp
+    out = Image.fromarray(np.clip(mix + 0.5, 0, 255).astype(np.uint8))
+    if ai_img.mode == 'RGBA':
+        out.putalpha(ai_img.getchannel('A'))
+    return out
+
+
 _CROP_MAX_OVERSCAN = 8      # 틀 한 변이 이미지 한 변의 몇 배까지 허용할지(너무 크면 거의 전부가 블러 여백)
 _PAD_BLUR_FRAC = 0.03       # 여백 블러 반경 = 틀 가로 × 이 값. 편집 화면(.crop-bg)의 blur 도 같은 비율로 맞춘다
 _PAD_BG_ZOOM = 1.1          # 여백용 배경은 틀을 덮는 크기의 이 배로 키워 중앙을 자른다(블러 가장자리 번짐 가림) — 화면 CSS scale 과 동일
@@ -942,7 +982,7 @@ def _render_crop(src_path, box, out_w, out_h, ai=False, meta=None, rotate=0):
                 max_in_w = min(out_w, _AI_MAX_INPUT_W)
                 if region.width > max_in_w:   # 축소·1:1 이면 저장 크기로 먼저 줄여 넣는다(시간 제한) → AI 4배 → 저장 크기 (region 은 w 보다 작을 수 있다 — _pad_region)
                     ai_in = region.resize((max_in_w, max(1, round(region.height * max_in_w / region.width))), Image.LANCZOS)
-                out = _ai_upscale(ai_in, out_w, out_h)
+                out = _ai_blend(_ai_upscale(ai_in, out_w, out_h), region, out_w, out_h)
                 if meta is not None:
                     meta['ai_used'] = True
             except Exception as e:   # noqa: BLE001 — 실패하면 일반 확대로 저장한다
