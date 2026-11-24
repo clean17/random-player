@@ -307,7 +307,11 @@ def merge_daily_interest_stocks(stock: "StockDTO", conn=None) -> int:
             graph_file, market_value, target, find_rule
         )
         VALUES (
-            now(), now(), %s, %s, %s,
+            now(), now(), %s, %s,
+            -- 2026-11-24: 종목명은 호출자가 보낸 값이 아니라 stocks(최신 마스터) 우선.
+            -- 호출 쪽 이름 소스가 낡아 개명 종목(187660 현대ADM 등)이 옛 이름으로 계속 쌓였다.
+            -- stocks에 없을 때만 보낸 값 사용.
+            COALESCE((SELECT stock_name FROM stocks WHERE stock_code = %s), %s),
             %s, %s, %s, %s,
             %s, %s, %s,
             %s, %s, %s, %s
@@ -334,7 +338,7 @@ def merge_daily_interest_stocks(stock: "StockDTO", conn=None) -> int:
         cur.execute(
             sql,
             (
-                stock.nation, stock.stock_code, stock.stock_name, stock.pred_price_change_3d_pct,
+                stock.nation, stock.stock_code, stock.stock_code, stock.stock_name, stock.pred_price_change_3d_pct,
                 stock.yesterday_close, stock.current_price, stock.today_price_change_pct,
                 stock.avg5d_trading_value, stock.current_trading_value,
                 stock.trading_value_change_pct, stock.graph_file, stock.market_value,
