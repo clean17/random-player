@@ -426,14 +426,8 @@
                      {% if dir not in ['trip', 'temp'] %}
                 data-filename="{{ image|urlencode }}" data-index="{{ loop.index }}"
                 {% endif %}
-                {% if image in motion_images %}data-motion="1"{% endif %}
                 data-index="{{ loop.index }}">
-                {% if image in motion_images %}
-                <!-- 갤럭시 모션포토: 마우스를 올리면 내장 영상 재생, 슬라이드쇼에선 열릴 때 한 번 재생 -->
-                <span class="motion-badge" title="모션포토">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="10" stroke-dasharray="2 2.6"/></svg>
-                </span>
-                {% endif %}
+                <!-- 갤럭시 모션포토 배지(data-motion)는 로드 뒤 loadMotionFlags()가 /image/motion-flags 로 받아 붙인다 -->
                 {% endif %}
             </div>
             {% endfor %}
@@ -1351,7 +1345,65 @@
     });
 
 
+    // 갤럭시 모션포토 배지 — 페이지 응답을 붙잡지 않도록 로드 뒤 따로 받아 붙인다(2026-11-25).
+    // 마우스 올리면 내장 영상 재생, 슬라이드쇼에선 열릴 때 한 번 재생(image.js isMotionPhoto 가 data-motion 을 본다).
+    // 원본(#image-data)과 이미 그려진 복제본(#masonry) 모두에 붙인다 — 이후 renderBatch 복제본은 원본에서 물려받는다.
+    const MOTION_BADGE_HTML = '<span class="motion-badge" title="모션포토">'
+        + '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="10" stroke-dasharray="2 2.6"/></svg>'
+        + '</span>';
+
+    // 페이지 순서(위쪽 먼저)대로 조금씩 나눠 묻고, 응답이 오는 묶음마다 바로 배지를 단다 —
+    // 1000장을 한 번에 판별하면 첫 화면 배지까지 1~6초를 기다려야 해서(캐시 빈 첫 조회).
+    const MOTION_CHUNK = 40,        // 한 요청에 묻는 파일 수
+          MOTION_PARALLEL = 3;      // 동시에 보내는 요청 수
+
+    function applyMotionBadges(names) {
+        if (!names.length) return;
+        const motion = new Set(names);
+        document.querySelectorAll('img.thumbnail').forEach(img => {
+            if (img.dataset.motion) return;
+            const name = decodeURIComponent(img.dataset.filename || img.getAttribute('alt') || '');
+            if (!motion.has(name)) return;
+            img.dataset.motion = '1';
+            img.insertAdjacentHTML('afterend', MOTION_BADGE_HTML);
+        });
+    }
+
+    async function loadMotionFlags() {
+        if (dir !== 'temp') return;
+        const files = [...new Set(
+            Array.from(document.querySelectorAll('#image-data img.thumbnail'))
+                .map(img => decodeURIComponent(img.dataset.filename || img.getAttribute('alt') || ''))
+                .filter(name => /\.jpe?g$/i.test(name))
+        )];
+        const chunks = [];
+        for (let i = 0; i < files.length; i += MOTION_CHUNK) chunks.push(files.slice(i, i + MOTION_CHUNK));
+        let next = 0, failed = false;
+
+        async function worker() {
+            while (next < chunks.length && !failed) {
+                const chunk = chunks[next++];
+                try {
+                    const res = await fetch('/image/motion-flags', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        // selected_dir 상수는 HTML 이스케이프돼 '&' 가 '&amp;' 로 오므로 tojson 값을 따로 쓴다
+                        body: JSON.stringify({ selected_dir: {{ (selected_dir or '')|tojson }}, files: chunk })
+                    });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    applyMotionBadges((await res.json()).motion || []);
+                } catch (e) {
+                    failed = true;      // 서버 미반영(404)·로그인 만료 등 — 나머지 묶음도 실패할 테니 멈춘다
+                    console.error('motion-flags 실패', e);
+                }
+            }
+        }
+        await Promise.all(Array.from({ length: MOTION_PARALLEL }, worker));
+    }
+
     function initPage() {
+        loadMotionFlags();
+
         // 'X' 버튼 이벤트 추가
         document.addEventListener('click', function (e) {
             const btn = e.target.closest('.delete-btn');

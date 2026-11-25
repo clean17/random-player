@@ -476,7 +476,6 @@ def image_list():
     subdir_list = []
     images = []
     images_length = 0
-    motion_images = set()
     page = int(request.args.get('page', 1))
     start = (page - 1) * LIMIT_PAGE_NUM
 
@@ -503,8 +502,8 @@ def image_list():
             tmp_arr = []
             images, page = get_images(start, LIMIT_PAGE_NUM, page, target_dir, tmp_arr)
             images_length = len(tmp_arr)
-            # 갤럭시 모션포토 — 갤러리에 배지를 달고 슬라이드쇼에서 내장 영상을 재생한다(/image/motion)
-            motion_images = {img for img in images if is_motion_photo(os.path.join(target_dir, img))}
+            # 갤럭시 모션포토 판별은 여기서 하지 않는다 — 페이지 로드 뒤 /image/motion-flags 로 받아 배지를 단다.
+            # (2026-11-25: 1000장 XMP 판별이 캐시가 빈 첫 조회에 ~6초 걸려 페이지 응답을 붙잡았다)
         dir = 'temp'
 
     # elif dir == 'trip':
@@ -542,7 +541,35 @@ def image_list():
     return render_template(template_html, images=images, page=page,
                            total_pages=total_pages, images_length=images_length, dir=dir,
                            selected_dir=selected_dir, subdir_list=subdir_list,
-                           search=search, motion_images=motion_images, version=int(time.time()))
+                           search=search, version=int(time.time()))
+
+
+@image_bp.route('/motion-flags', methods=['POST'])
+@login_required
+@_log_slow()
+def motion_flags():
+    """갤러리(dir=temp)가 로드 뒤 부른다 — 받은 파일명 중 갤럭시 모션포토인 것만 돌려준다.
+    body: {"selected_dir": "...", "files": ["a.jpg", ...]} → {"motion": ["a.jpg", ...]}"""
+    payload = request.get_json(silent=True) or {}
+    selected_dir = payload.get('selected_dir') or ''
+    files = payload.get('files') or []
+    if not isinstance(files, list):
+        abort(400, 'files must be a list')
+    try:
+        base_dir = safe_path_join(TEMP_IMAGE_DIR, selected_dir) if selected_dir else TEMP_IMAGE_DIR
+    except ValueError:
+        abort(400, 'Invalid selected_dir')
+    motion = []
+    for name in files[:LIMIT_PAGE_NUM]:
+        if not isinstance(name, str):
+            continue
+        try:
+            path = safe_path_join(base_dir, name)
+        except ValueError:
+            continue
+        if is_motion_photo(path):
+            motion.append(name)
+    return jsonify({'motion': motion})
 
 
 @image_bp.route('/fetch', methods=['GET'])
