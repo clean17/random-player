@@ -501,7 +501,8 @@ function requestMoveImage(body) {
 
 function moveImage(filename, index) {
     // console.log('filename', filename);
-    if (dir === 'stock' || dir === 'temp') return;
+    // temp 도 이동한다 → 서버가 DEL_TEMP_IMAGE_DIR 로 옮김(2026-11-25 복구: 2026-04-13 5181088 에서 막혀 있었다)
+    if (dir === 'stock') return;
 
     // 응답을 기다리지 않고 화면에서 먼저 지운다 (masonry 는 호출 전에 이미 지웠으므로 여기선 null)
     const imageElement = document.getElementById(`image-${index}`);
@@ -1042,13 +1043,13 @@ function showSlideshowModal(fileList, startIdx = 0) {
                 <button class="rotate-modal" title="회전"><i class="fas fa-rotate-left" style="color:white"></i></button>
                 <button class="origin-toggle" title="원본/현재 전환 (O)" style="display:none">원본</button>
                 <button class="motion-toggle" title="모션 다시 재생 (M)" style="display:none">모션 ▶</button>
-                <button class="slide-prev" title="이전">&#8249;</button>
+                <button class="slide-prev" title="이전"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5L8.5 12L15.5 19"/></svg></button>
                 <img src="" alt="슬라이드" id="slideshow-img" style="display:none;">
                 <video id="slideshow-video" class="slideshow-video" style="display:none;"
                        muted playsinline controls loop>
                   <source id="slideshow-video-source" src="" type="video/mp4">
                 </video>
-                <button class="slide-next" title="다음">&#8250;</button>
+                <button class="slide-next" title="다음"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5L15.5 12L8.5 19"/></svg></button>
                 <div id="slideshow-countdown"></div>
                 <div id="slideshow-label"></div>
                 <div id="slideshow-index"></div>

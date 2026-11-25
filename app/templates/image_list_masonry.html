@@ -1318,12 +1318,11 @@
                 if (dir === 'refine') {
                     handelDelBtn();
                 } else if (dir === 'trip' || dir === 'temp') {
-                    if (currentUserName === guestName) {
-                        if (confirm('Delete the file ?')) {
-                            clickCenterImage();
-                        }
-                    } else {
+                    // 게스트·ADMIN 모두 확인창(× 버튼과 동일, 2026-11-25). 취소하면 다음 Delete 가 막히지 않게 잠금 해제
+                    if (confirm('Delete the file ?')) {
                         clickCenterImage();
+                    } else {
+                        isDelRunning = false;
                     }
                 } else {
                     if (confirm('Delete the file ?')) {
@@ -1426,11 +1425,8 @@
                     idx = imageItem.id.split('-')[1];
                 }
 
-                if (currentUserName === guestName) {
-                    if (confirm('Delete the file ?')) {
-                        moveAndRemove(imageItem, filename, idx);
-                    }
-                } else {
+                // 게스트·ADMIN 모두 확인창을 거친다(2026-11-25)
+                if (confirm('Delete the file ?')) {
                     moveAndRemove(imageItem, filename, idx);
                 }
             }

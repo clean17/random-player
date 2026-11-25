@@ -454,6 +454,19 @@ button.delete-button:hover {
     opacity: 0.65;
     transition: opacity 0.16s, background 0.16s;
     user-select: none;
+    padding: 0;
+}
+/* 화살표는 글자(‹ ›) 대신 SVG — 글자는 폰트 기준선 때문에 원 안에서 위/옆으로 치우친다 */
+#slideshow-modal .slide-prev svg,
+#slideshow-modal .slide-next svg {
+    width: 28px;
+    height: 28px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
 }
 #slideshow-modal .slide-prev { left: 16px; }
 #slideshow-modal .slide-next { right: 16px; }
