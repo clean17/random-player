@@ -113,6 +113,30 @@ button.delete-button:hover {
 .delete-btn:hover {
     background: red;
 }
+/* 단계 사이 이동 버튼(image·image2·move·refine) — 삭제가 아니라서 X 대신 화살표, 호버도 빨강 대신 파랑 */
+.delete-btn.move-btn {
+    width: 36px;            /* 자르기 버튼(.crop-btn)·refine 버튼과 같은 크기 — 30px 이면 혼자 작아 보인다 */
+    height: 36px;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
+}
+.delete-btn.move-btn svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.delete-btn.move-btn:hover {
+    background: #2563eb;
+}
 .play-btn {
     position: absolute;
     left: 50%;

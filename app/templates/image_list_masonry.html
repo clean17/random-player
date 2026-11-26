@@ -379,6 +379,18 @@
             total_count : <span class="total-count">{{ images_length }}</span>
         </div>
 
+        <!-- 타일 우상단 버튼(.delete-btn): trip/temp 는 삭제 폴더로 보내는 X, 나머지(image·image2·move·refine)는
+             단계 사이 이동이라 화살표 아이콘(.move-btn) — refine 은 move 로 되돌리기, 그 외는 다음 단계로 (2026-11-26) -->
+        {% macro item_action_btn() -%}
+            {% if dir in ['trip', 'temp'] -%}
+            <button class="delete-btn" type="button" title="삭제">×</button>
+            {%- elif dir == 'refine' -%}
+            <button class="delete-btn move-btn" type="button" title="move로 되돌리기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+            {%- else -%}
+            <button class="delete-btn move-btn" type="button" title="다음 단계로 이동"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
+            {%- endif %}
+        {%- endmacro %}
+
         <!-- JS가 column 생성 -->
         <div id="image-data" style="display:none;">
             {% for image in images %}
@@ -391,7 +403,7 @@
 
                 {% if file_extension in video_extensions %}
                 <!-- 비디오 파일인 경우 -->
-                <button class="delete-btn" type="button">×</button>
+                {{ item_action_btn() }}
                 <video class="video-thumbnail"
                        muted playsinline controls loop
                        data-index="{{ loop.index }}"
@@ -408,7 +420,7 @@
 
                 <!-- 이미지 파일인 경우 -->
                 {% if dir in ['trip', 'temp', 'refine'] %}
-                <button class="delete-btn" type="button">×</button>
+                {{ item_action_btn() }}
                 {% endif %}
                 {% if dir in ['move', 'refine'] and current_user.get_id() != config.GUEST_USERNAME %}
                 <button class="crop-btn" type="button" title="자르기">✂</button>
@@ -1425,8 +1437,11 @@
                     idx = imageItem.id.split('-')[1];
                 }
 
-                // 게스트·ADMIN 모두 확인창을 거친다(2026-11-25)
-                if (confirm('Delete the file ?')) {
+                // 삭제 폴더로 보내는 trip/temp 만 확인창(게스트·ADMIN 모두, 2026-11-25).
+                // image·image2·move 는 다음 단계로 옮기는 것이라 확인 없이 바로 이동(2026-11-26)
+                if (dir !== 'trip' && dir !== 'temp') {
+                    moveAndRemove(imageItem, filename, idx);
+                } else if (confirm('Delete the file ?')) {
                     moveAndRemove(imageItem, filename, idx);
                 }
             }
