@@ -2080,7 +2080,7 @@
           <td class="ms-holding-v8-state">${msV8StateText(h.v8)}</td>
           <td class="right">${h.qty ?? 0}주</td>
           <td class="right">${msFmtWon(h.avg_price)}</td>
-          <td class="right ${msPnlClass(h.profit_rate)}">${msFmtWon(h.cur_price)}</td>
+          <td class="right ${msPnlClass(h.profit_rate)}">${msFmtWon(h.cur_price)}${h.price_src === 'NXT' ? ' <small title="넥스트레이드 프리마켓 가격 (KRX 08:00~09:00은 전일종가 고정)">프리</small>' : ''}</td>
           ${isGuestUser ? '' : `<td>
             <button type="button" class="btn btn-secondary ms-add-buy" data-stk-cd="${h.stk_cd}" data-stk-nm="${h.stk_nm ?? ''}">추가매수</button>
             <button type="button" class="btn btn-secondary ms-sell" data-stk-cd="${h.stk_cd}" data-stk-nm="${h.stk_nm ?? ''}" data-qty="${h.qty}">매도</button>

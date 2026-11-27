@@ -603,6 +603,41 @@ def get_current_prices(stk_cds: List[str], env: Optional[str] = None) -> Dict[st
     return out
 
 
+def is_nxt_premarket(now: Optional[datetime] = None) -> bool:
+    """NXT(넥스트레이드) 프리마켓 시간대(영업일 08:00~09:00)인가. 08:50~09:00은 NXT 거래가 없지만
+    직전 NXT 체결가가 그대로 현재가로 남아 있어 화면에는 프리마켓 가격을 계속 보여준다."""
+    now = now or datetime.now()
+    return is_krx_business_day(now.date()) and _dtime(8, 0) <= now.time() < _dtime(9, 0)
+
+
+def get_nxt_quotes(stk_cds: List[str], env: Optional[str] = None) -> Dict[str, Dict[str, float]]:
+    """NXT 시세를 {코드: {'cur': 현재가, 'base': 기준가(전일종가), 'rate': 등락률(소수)}}로 반환 — 표시 전용.
+
+    2026-11-27 추가(2026-11-27 실측): ka10095/ka10001 의 stk_cd 에 '_NX' 를 붙이면 NXT 가격이 온다
+    (모의에서도 조회 가능 — 주문만 RC9000 으로 막힘). 접미사 없는 코드(KRX)는 08:00~09:00 에 전일종가로
+    고정돼 NXT 프리마켓 체결가와 어긋난다(241710: 화면 128,000 / 실제 131,000). 응답 stk_cd 도 '_NX' 가
+    붙어 오지만 요청 순서와 같으므로 순서로 매칭한다. 100종목씩, 한 묶음이 실패해도 나머지는 계속한다."""
+    codes = []
+    for c in stk_cds:
+        c = (c or '').strip()
+        if c and c not in codes:
+            codes.append(c)
+    out: Dict[str, Dict[str, float]] = {}
+    for i in range(0, len(codes), _BULK_PRICE_MAX):
+        chunk = codes[i:i + _BULK_PRICE_MAX]
+        try:
+            data = _call('ka10095', '/api/dostk/stkinfo', {'stk_cd': '|'.join(c + '_NX' for c in chunk)}, env=env)
+        except Exception as e:
+            print(f'[ERROR] get_nxt_quotes {len(chunk)}종목: {e}')
+            continue
+        for code, row in zip(chunk, data.get('atn_stk_infr') or []):
+            cur = str(row.get('cur_prc') or '').replace(',', '').replace('+', '').replace('-', '')
+            base = str(row.get('base_pric') or '').replace(',', '').replace('+', '').replace('-', '')
+            if cur.isdigit() and int(cur) > 0 and base.isdigit() and int(base) > 0:
+                out[code] = {'cur': int(cur), 'base': int(base), 'rate': int(cur) / int(base) - 1.0}
+    return out
+
+
 def get_base_prices(stk_cds: List[str], env: Optional[str] = None) -> Dict[str, int]:
     """종목코드들의 오늘 기준가(base_pric, 등락률 계산 기준)를 {코드: 가격}으로 반환 — ka10095, 100종목씩.
 

@@ -24,7 +24,7 @@ from utils.request_toss_api import request_stock_overview_with_toss_api, request
 from job.batch_runner import predict_stock_graph
 from config.config import settings
 from auto_trading.kiwoom_api import get_holdings_and_summary, get_holdings, get_account_credentials, \
-    get_current_price_and_name, get_current_prices, get_deposit, get_unfilled_orders, cancel_order, env_path, KIWOOM_ENV, VALID_ENVS, \
+    get_current_price_and_name, get_current_prices, get_nxt_quotes, is_nxt_premarket, get_deposit, get_unfilled_orders, cancel_order, env_path, KIWOOM_ENV, VALID_ENVS, \
     get_stock_audit_info_map, get_market_index_rates, get_usd_krw_rate, is_autobuy_enabled, set_autobuy_enabled
 from auto_trading.kiwoom_trailing_stop import get_trade_history, get_pnl_summary, get_asset_based_pnl, manual_buy, manual_sell, manual_cancel_order, \
     manual_cancel_all_orders, order_accepted, _held_business_days as _legacy_business_days
@@ -997,6 +997,27 @@ def get_kiwoom_holdings():
 def _build_holdings_payload(env, acnt_no, acnt_pwd):
     """/kiwoom/holdings 응답 본문. 예외는 그대로 올린다(라우트가 500으로 변환, 캐시 안 됨)."""
     holdings, summary = get_holdings_and_summary(acnt_no, acnt_pwd, env)
+    # 2026-11-27: 08:00~09:00 은 kt00018(KRX)이 전일종가에 고정돼 NXT 프리마켓 가격과 어긋난다
+    # (241710: 화면 128,000 / 실제 131,000). 이 시간대엔 NXT 시세(_NX)로 현재가·손익·등락률을 덮어쓴다 —
+    # 표시 전용(청산 로직은 별도 경로). 요약(총평가·총자산)은 KRX 기준 그대로라 행 합계와 다를 수 있다.
+    # 조회 실패 시 KRX 값을 그대로 둔다.
+    if holdings and is_nxt_premarket():
+        try:
+            nxt = _dash_cached('nxt_quotes', env,
+                               lambda: get_nxt_quotes([h['stk_cd'] for h in holdings if h.get('stk_cd')], env=env))
+        except Exception as e:
+            print(f'[WARN] NXT 시세 조회 실패 — KRX 값 유지: {e}')
+            nxt = {}
+        for h in holdings:
+            q = nxt.get(h.get('stk_cd'))
+            if not q:
+                continue
+            h['cur_price_krx'] = h['cur_price']
+            h['cur_price'] = q['cur']
+            h['profit_rate'] = q['cur'] / h['avg_price'] - 1.0 if h['avg_price'] > 0 else h['profit_rate']
+            h['pnl'] = (q['cur'] - h['avg_price']) * h['qty']   # 수수료·세금 미반영(추정)
+            h['day_change_rate'] = q['rate']
+            h['price_src'] = 'NXT'
     # 청산상태(보유일/트리거까지 남은 정도) — v8이 산 종목은 v8 규칙, 그 외(모의 fire 전량 +
     # 실전에서 v8이 안 산 잔존 종목)는 레거시 트레일링 엔진 규칙을 쓴다(2026-08-28, 모의투자엔
     # 이게 전부라 이걸 안 붙이면 청산상태 칸이 항상 비어 있었다). 둘 다 상태 파일에 없으면 None.
@@ -1042,7 +1063,9 @@ def _build_holdings_payload(env, acnt_no, acnt_pwd):
         # 아직 확인된 바 없다.
         pred_close = h.get('pred_close')
         cur_price = h.get('cur_price')
-        if not v8_strategy.is_market_open() or not (pred_close and cur_price and pred_close != cur_price):
+        if h.get('price_src') == 'NXT':
+            pass   # 위에서 NXT 기준가 대비 등락률을 이미 계산했다(pkl 마지막 두 행은 이 시간대에 의미 없음)
+        elif not v8_strategy.is_market_open() or not (pred_close and cur_price and pred_close != cur_price):
             h['day_change_rate'] = _day_change_rate_from_pkl(h.get('stk_cd'))
     asset_pnl = get_asset_based_pnl(summary['total_asset'], env)
     # 2026-08-28: 원래 "1회 투입금(ALLOC=8%) 참고값"으로 넣었었는데, 사용자가 원한 건
