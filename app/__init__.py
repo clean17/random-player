@@ -189,6 +189,12 @@ def create_app():
         app.register_blueprint(curate_bp, url_prefix='/image/curate')
     except Exception as e:  # noqa: BLE001
         print(f'[WARN] image_curate 등록 실패: {type(e).__name__}: {e}')
+    # 간이 Swagger UI (2026-11-25, 2026-11-27부터 main/posts/audio만 공개 — app/swagger.py PUBLIC_BLUEPRINTS) — 부가 기능이라 실패해도 서버 기동을 막지 않는다.
+    try:
+        from .swagger import swagger_bp
+        app.register_blueprint(swagger_bp, url_prefix='/swagger')
+    except Exception as e:  # noqa: BLE001
+        print(f'[WARN] swagger 등록 실패: {type(e).__name__}: {e}')
     app.jinja_env.globals.update(max=max, min=min)
     # Jinja2 탬플릿 캐시 x
     app.jinja_env.auto_reload = True
