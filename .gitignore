@@ -72,3 +72,6 @@ tools/realesrgan/
 # image_curate: 모델 가중치/임베딩 캐시
 tools/image_curate/cache/
 venv_imgml/
+
+# 가이드 정적 페이지 (추적 안 함)
+app/static/guide/
