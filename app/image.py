@@ -782,6 +782,27 @@ except (OSError, ValueError):
     _crop_history = {}
 
 
+# AI(Real-ESRGAN)로 확정한 이미지 기록 — 자르기 화면의 'AI' 배지용(2026-11-28). {'<dir>/<filename>': 확정 시각(ms)}
+# 파일만 봐서는 AI 처리 여부를 알 수 없어 확정 때 남긴다(이 기록 전 AI 로 자른 이미지는 표시되지 않는다).
+# AI 결과 위에서 다시 자르면(AI 없이도) 여전히 AI 가 만든 픽셀이라 기록을 유지하고, 원본으로 되돌릴 때만 지운다.
+_AI_MARK_PATH = os.path.join(os.path.dirname(_EDIT_VER_PATH), 'ai_upscaled.json')
+try:
+    with open(_AI_MARK_PATH, 'r', encoding='utf-8') as _f:
+        _ai_marks = json.load(_f)
+except (OSError, ValueError):
+    _ai_marks = {}
+
+
+def _save_ai_marks():
+    try:
+        os.makedirs(os.path.dirname(_AI_MARK_PATH), exist_ok=True)
+        with open(_AI_MARK_PATH + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump(_ai_marks, f, ensure_ascii=False)
+        os.replace(_AI_MARK_PATH + '.tmp', _AI_MARK_PATH)
+    except OSError as e:
+        print(f'[WARN] ai mark save failed: {e}')
+
+
 def _save_crop_history():
     try:
         os.makedirs(os.path.dirname(_CROP_HIST_PATH), exist_ok=True)
@@ -987,12 +1008,12 @@ def _render_crop(src_path, box, out_w, out_h, ai=False, meta=None, rotate=0):
             im = im.transpose(getattr(Image, _CROP_ROTATE[rotate]))
         W, H = im.size
         x, y, w, h = box
-        # 틀은 좌우로만 이미지 밖으로 나갈 수 있다(2026-10-26 — 세로로 긴 이미지 전체를 3:4 에 담도록 축소해 이미지 가로가
-        # 틀보다 좁아질 때). 가로는 이미지의 _CROP_MAX_OVERSCAN 배까지, 세로는 이미지 안으로 붙잡는다. 이미지 밖은 블러로 채운다.
+        # 틀은 이미지 밖으로 나갈 수 있다 — 세로로 긴 이미지는 좌우(2026-10-26), 가로로 긴 이미지는 위아래(2026-11-28)로,
+        # 이미지 전체를 3:4 에 담도록 축소했을 때. 각 변은 이미지의 _CROP_MAX_OVERSCAN 배까지. 이미지 밖은 블러로 채운다.
         w = max(1, min(int(round(w)), int(W * _CROP_MAX_OVERSCAN)))
-        h = max(1, min(int(round(h)), H))
+        h = max(1, min(int(round(h)), int(H * _CROP_MAX_OVERSCAN)))
         x = max(1 - w, min(int(round(x)), W - 1))
-        y = max(0, min(int(round(y)), H - h))
+        y = max(1 - h, min(int(round(y)), H - 1))
         if im.mode not in ('RGB', 'RGBA'):
             has_alpha = im.mode in ('LA', 'PA') or (im.mode == 'P' and 'transparency' in im.info)
             im = im.convert('RGBA' if has_alpha else 'RGB')
@@ -1135,6 +1156,9 @@ def crop_image():
     else:
         _crop_history[hist_key] = {'box': [round(v, 2) for v in obox], 'unit': unit, 'out': [out_w, out_h]}
     _save_crop_history()
+    if meta.get('ai_used'):
+        _ai_marks[hist_key] = int(time.time() * 1000)
+        _save_ai_marks()
     ver = _bump_edit_version(dir_, filename)
     if dir_ == 'refine':
         _schedule_curate_embed()
@@ -1214,6 +1238,13 @@ def _carry_crop_origin(src_dir, src_rel, dst_dir, dst_rel):
         _crop_history[dk] = hist
     if hist is not None or stale is not None:
         _save_crop_history()
+    # AI 확정 기록도 따라간다(도착지에 남은 같은 이름의 옛 기록은 다른 이미지 것이라 버린다)
+    ai_mark = _ai_marks.pop(sk, None)
+    ai_stale = _ai_marks.pop(dk, None)
+    if ai_mark is not None:
+        _ai_marks[dk] = ai_mark
+    if ai_mark is not None or ai_stale is not None:
+        _save_ai_marks()
     # 편집 버전(캐시 회피용 v)은 새로 올린다 — 도착지 URL 로 예전에 본 같은 이름의 다른 이미지가 브라우저 캐시에서 나오지 않게
     had_ver = _edit_versions.pop(sk, None) is not None
     if had_ver or dk in _edit_versions:
@@ -1234,17 +1265,21 @@ def _crop_paths(dir_, filename):
 @image_bp.route('/crop-info', methods=['GET'], endpoint='crop-info')
 @login_required
 def crop_info():
-    """편집 창이 '원본으로 되돌리기' 버튼을 보일지 정하는 용도 — origin/ 에 백업이 있는지."""
+    """편집 창이 '원본으로 되돌리기' 버튼을 보일지 정하는 용도 — origin/ 에 백업이 있는지.
+    ai: AI(Real-ESRGAN)로 확정한 적이 있는지(_ai_marks) — 편집 창 'AI' 배지용."""
+    dir_ = request.args.get('dir')
+    filename = urllib.parse.unquote(request.args.get('filename') or '')
     try:
-        _, _, _, backup = _crop_paths(request.args.get('dir'), urllib.parse.unquote(request.args.get('filename') or ''))
+        _, _, _, backup = _crop_paths(dir_, filename)
     except ValueError:
         return jsonify({'status': 'error', 'message': 'invalid dir/filename'}), 400
+    ai = f'{dir_}/{filename}' in _ai_marks
     # ov: 원본 백업의 수정시각 — 원본 보기 URL 의 캐시 회피용(같은 이름에 다른 원본이 들어오면 값이 바뀐다)
     try:
         ov = int(os.path.getmtime(backup))
     except OSError:
-        return jsonify({'status': 'success', 'has_origin': False})
-    return jsonify({'status': 'success', 'has_origin': True, 'ov': ov})
+        return jsonify({'status': 'success', 'has_origin': False, 'ai': ai})
+    return jsonify({'status': 'success', 'has_origin': True, 'ov': ov, 'ai': ai})
 
 
 @image_bp.route('/crop-restore', methods=['POST'], endpoint='crop-restore')
@@ -1281,6 +1316,8 @@ def crop_restore():
     _adopt_moved_history(dir_, filename)
     last = _crop_history.pop(f'{dir_}/{filename}', None)
     _save_crop_history()
+    if _ai_marks.pop(f'{dir_}/{filename}', None) is not None:   # 최초 원본으로 돌아갔으니 AI 기록도 지운다
+        _save_ai_marks()
     if dir_ == 'refine':
         _schedule_curate_embed()
     return jsonify({'status': 'success', 'v': ver, 'has_origin': False,

@@ -1653,6 +1653,12 @@
                               padding: 2px 10px; border-radius: 4px; max-width: calc(100% - 140px); box-sizing: border-box;
                               white-space: normal; word-break: break-all; }   /* 파일명 전체, 길면 줄바꿈 */
     #crop-modal .crop-label:empty { display: none; }
+    /* AI(Real-ESRGAN)로 확정한 이미지 표시 — 좌상단(우상단은 닫기 X). 'AI로 확정' 버튼과 같은 보라색 */
+    #crop-modal .crop-ai-badge { position: fixed; top: 16px; left: 16px; z-index: 5; display: none;
+                                 padding: 4px 10px; border-radius: 999px; background: #7a4dff; color: #fff;
+                                 font-size: 13px; font-weight: 600; pointer-events: none;
+                                 box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+    #crop-modal .crop-ai-badge.on { display: block; }
     #crop-modal .crop-nav:hover { opacity: 1; background: rgba(0, 0, 0, 0.6); box-shadow: none !important; filter: none !important; transform: none !important; }
     #crop-modal .crop-bar button { width: 100%; height: 42px; padding: 0 10px; border-radius: 8px; border: 1px solid #6e6e6e;
                                    background: #3d3d3d; color: #fff; font-size: 15px; cursor: pointer; white-space: nowrap;
@@ -1718,6 +1724,7 @@
         #crop-modal .crop-nav { display: none; }
         #crop-modal .crop-index { top: 20px; bottom: auto !important; right: 64px; }
         #crop-modal .crop-label { top: 20px; bottom: auto; max-width: calc(100% - 170px) !important; }
+        #crop-modal .crop-ai-badge { top: 64px; font-size: 11px; padding: 3px 8px; }   /* 좌상단은 파일명 자리 → 편집 영역 위쪽 모서리 */
         /* 편집 영역을 위 파일명·순번·닫기 줄 아래에서 시작(2026-11-05) — 이미지가 그만큼 아래로 내려온다 */
         #crop-modal .crop-stage { margin-top: 56px; }
     }
@@ -1732,6 +1739,7 @@
     <button type="button" class="crop-nav" id="crop-prev-btn" title="이전 이미지 (←)">&#8249;</button>
     <button type="button" class="crop-nav" id="crop-next-btn" title="다음 이미지 (→)">&#8250;</button>
     <div class="crop-label" id="crop-label"></div>
+    <div class="crop-ai-badge" id="crop-ai-badge" title="AI(Real-ESRGAN)로 확정한 이미지 — 원본으로 되돌리면 사라짐">AI 업스케일</div>
     <div class="crop-index" id="crop-index"></div>
     <div class="crop-bar" id="crop-bar">
         <div class="crop-nav-row"><button type="button" class="crop-nav2" id="crop-prev2-btn">‹ 이전</button><button type="button" class="crop-nav2" id="crop-next2-btn">다음 ›</button></div>
@@ -1766,6 +1774,7 @@
     const saveBtn = document.getElementById('crop-save-btn');
     const aiBtn = document.getElementById('crop-ai-btn');
     const restoreBtn = document.getElementById('crop-restore-btn');
+    const aiBadge = document.getElementById('crop-ai-badge');
     const originToggle = document.getElementById('crop-origin-toggle');
     const originView = document.getElementById('crop-origin-view');
     const rotateBtn = document.getElementById('crop-rotate-btn');
@@ -1964,11 +1973,14 @@
         centerInGallery(imageItem);
         // 이 이미지에 origin/ 백업(= 한 번 이상 잘린 적 있음)이 있을 때만 '원본으로 되돌리기'를 보인다
         restoreBtn.style.visibility = 'hidden';   // 자리는 남겨 둔다(패널 크기 고정)
+        aiBadge.classList.remove('on');            // AI 확정 기록이 있으면 crop-info 응답 뒤 다시 켠다
         resetOriginView();
         fetch(`/image/crop-info?dir=${dir}&filename=${enc}`)
             .then(r => r.json())
             .then(d => {
-                if (token !== openToken || !d.has_origin) return;
+                if (token !== openToken) return;
+                aiBadge.classList.toggle('on', !!d.ai);
+                if (!d.has_origin) return;
                 restoreBtn.style.visibility = 'visible';
                 state.ov = d.ov;                    // 원본 보기 URL 캐시 회피값
                 originToggle.style.visibility = 'visible';
@@ -2114,29 +2126,33 @@
         }
     }
 
-    // 이미지 위치·크기 제한(viewMode 0 위에 직접 건다). 세로는 항상 틀이 이미지 안(= 이미지가 틀 높이보다 작아지지 않음).
-    // 가로는 이미지가 틀보다 넓으면 틀이 이미지 안, 이미지가 틀보다 좁아지면(저장 때 좌우 블러 여백) 이미지가 틀 안에서만 자유롭게 움직인다.
-    // 좁아지는 순간엔 가운데로 맞춘다. 배치 중(fitFullFrame/applyFrame)엔 중간 상태를 건드리지 않도록 suspendLimit 로 끈다.
+    // 이미지 위치·크기 제한(viewMode 0 위에 직접 건다). 이미지는 가로·세로 중 최소 한쪽은 틀을 덮는다(= 이미지 전체가
+    // 틀에 딱 들어가는 크기까지만 축소). 이미지가 틀보다 크면 그 축은 틀이 이미지 안, 작아지면(저장 때 그쪽 블러 여백)
+    // 이미지가 틀 안에서만 자유롭게 움직인다 — 세로로 긴 이미지는 좌우 여백, 가로로 긴 이미지는 위아래 여백(2026-11-28).
+    // 작아지는 순간엔 가운데로 맞춘다. 배치 중(fitFullFrame/applyFrame)엔 중간 상태를 건드리지 않도록 suspendLimit 로 끈다.
     let suspendLimit = false, limiting = false;
+    function clampAxis(pos, size, bPos, bSize, wasSmall) {
+        if (size < bSize - 0.5) {
+            if (!wasSmall) pos = bPos + (bSize - size) / 2;            // 막 작아졌다 → 가운데
+            return Math.min(Math.max(pos, bPos), bPos + bSize - size);
+        }
+        return Math.max(Math.min(pos, bPos), bPos + bSize - size);
+    }
     function limitCanvas(c, layer) {
         if (suspendLimit || limiting) return;
         limiting = true;
         try {
             const cv = c.getCanvasData(), b = c.getCropBoxData();
-            if (cv.height < b.height - 0.5) {          // 틀이 이미지보다 커졌다(모서리 조절 등) — 틀을 이미지 높이에 맞춘다
-                c.setCropBoxData({ left: b.left, top: b.top, width: cv.height * RATIO_W / RATIO_H, height: cv.height });
+            if (cv.height < b.height - 0.5 && cv.width < b.width - 0.5) {   // 틀이 이미지보다 커졌다(모서리 조절 등) — 이미지가 딱 들어가는 틀로
+                const w = Math.max(cv.width, cv.height * RATIO_W / RATIO_H);
+                c.setCropBoxData({ left: b.left, top: b.top, width: w, height: w * RATIO_H / RATIO_W });
                 limiting = false; limitCanvas(c, layer); return;
             }
-            let left = cv.left, top = cv.top;
-            top = Math.max(Math.min(top, b.top), b.top + b.height - cv.height);
-            const narrow = cv.width < b.width - 0.5;
-            if (narrow) {
-                if (!layer._narrow) left = b.left + (b.width - cv.width) / 2;   // 막 좁아졌다 → 가운데
-                left = Math.min(Math.max(left, b.left), b.left + b.width - cv.width);
-            } else {
-                left = Math.max(Math.min(left, b.left), b.left + b.width - cv.width);
-            }
+            const narrow = cv.width < b.width - 0.5, low = cv.height < b.height - 0.5;
+            const left = clampAxis(cv.left, cv.width, b.left, b.width, layer._narrow);
+            const top = clampAxis(cv.top, cv.height, b.top, b.height, layer._low);
             layer._narrow = narrow;
+            layer._low = low;
             if (Math.abs(left - cv.left) > 0.5 || Math.abs(top - cv.top) > 0.5) c.setCanvasData({ left, top });
         } catch (e) {
             console.error(e);
@@ -2198,11 +2214,12 @@
                     crop: () => { if (layer._padBlur) layer._padBlur(); if (layer._ready) limitCanvas(c, layer); if (c === cropper) updateInfo(); },
                     zoom: (e) => {
                         if (layer._ready && !suspendLimit) {   // applyFrame/fitFullFrame 이 배치하는 동안엔 막지 않는다
-                            // 이미지 높이가 틀 높이보다 작아지게는 축소하지 못한다(세로는 여백 없음) — 그 한계까지만 줄인다
-                            const minRatio = c.getCropBoxData().height / c.getImageData().naturalHeight;
+                            // 이미지 전체가 틀에 딱 들어가는 크기(contain)보다 작게는 축소하지 못한다 — 그 한계까지만 줄인다
+                            const b = c.getCropBoxData(), im = c.getImageData();
+                            const minRatio = Math.min(b.height / im.naturalHeight, b.width / im.naturalWidth);
                             if (e.detail.ratio < minRatio - 1e-6) {
                                 e.preventDefault();
-                                if (c.getImageData().height > c.getCropBoxData().height + 0.5) setTimeout(() => c.zoomTo(minRatio), 0);
+                                if (im.height > b.height + 0.5 && im.width > b.width + 0.5) setTimeout(() => c.zoomTo(minRatio), 0);
                                 return;
                             }
                         }

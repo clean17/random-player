@@ -34,9 +34,13 @@ header a{color:var(--mut);text-decoration:none;margin-right:12px}
 .c img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:#222}
 .c .meta{padding:6px 8px;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .c .badge{position:absolute;top:8px;left:8px;padding:3px 12px;border-radius:999px;font-size:15px;font-weight:600;color:#fff}
-.c .zoom{position:absolute;top:8px;right:8px;width:40px;height:40px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:20px;cursor:zoom-in}
+/* 아이콘은 글자(⤢) 대신 SVG — 모바일은 ⤢ 를 이모지/대체 글꼴로 그려 모양·위치가 틀어졌다. 기본 버튼 여백도 없애 정중앙 정렬(2026-11-28) */
+.c .zoom{position:absolute;top:8px;right:8px;width:40px;height:40px;border-radius:50%;border:0;background:#000a;color:#fff;cursor:zoom-in;
+  padding:0;margin:0;display:flex;align-items:center;justify-content:center;-webkit-appearance:none;appearance:none}
+.c .zoom svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 /* 유사 이미지 찾기(후보 탭) — 확대 버튼 바로 아래 */
-.c .simbtn{position:absolute;top:56px;right:8px;width:40px;height:40px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:22px;cursor:pointer}
+.c .simbtn{position:absolute;top:56px;right:8px;width:40px;height:40px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:22px;cursor:pointer;
+  padding:0;margin:0;display:flex;align-items:center;justify-content:center;line-height:1;-webkit-appearance:none;appearance:none}
 .c .simbtn:disabled{opacity:.5;cursor:progress}
 .group.sim{outline:1px solid var(--acc)}
 .group.sim h4{color:var(--fg)}
@@ -96,6 +100,9 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 #crop-modal .crop-index{position:fixed;bottom:20px;right:16px;z-index:5;color:#fff;font-size:13px;font-family:monospace;pointer-events:none;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:4px}
 #crop-modal .crop-label{position:fixed;bottom:20px;left:16px;z-index:5;color:#fff;font-size:13px;font-family:monospace;pointer-events:none;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:4px;max-width:calc(100% - 140px);word-break:break-all}
 #crop-modal .crop-label:empty{display:none}
+/* AI(Real-ESRGAN)로 확정한 이미지 표시(2026-11-28) — 좌상단, 'AI로 확정' 버튼과 같은 보라색. 갤러리(image_list_masonry.html)와 동일 */
+#crop-modal .crop-ai-badge{position:fixed;top:16px;left:16px;z-index:5;display:none;padding:4px 10px;border-radius:999px;background:#7a4dff;color:#fff;font-size:13px;font-weight:600;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+#crop-modal .crop-ai-badge.on{display:block}
 #crop-modal .crop-bar button{width:100%;height:42px;padding:0 10px;border-radius:8px;border:1px solid #6e6e6e;background:#3d3d3d;color:#fff;font-size:15px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #crop-modal .crop-bar button.primary{background:#2f88ff;border-color:#2f88ff}
 #crop-modal .crop-bar button.ai{background:#7a4dff;border-color:#7a4dff}
@@ -133,6 +140,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 #crop-modal .crop-nav{display:none}
 #crop-modal .crop-index{top:20px;bottom:auto!important;right:64px}
 #crop-modal .crop-label{top:20px;bottom:auto;max-width:calc(100% - 170px)!important}
+#crop-modal .crop-ai-badge{top:64px;font-size:11px;padding:3px 8px}
 #crop-modal .crop-stage{margin-top:56px}   /* 편집 영역을 위 파일명·순번·닫기 줄 아래에서 시작(2026-11-05) */
 }
 </style>
@@ -169,6 +177,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
     <button type="button" class="crop-nav" id="crop-next-btn" title="다음 이미지 (→)">&#8250;</button>
     <div class="crop-label" id="crop-label"></div>
     <div class="crop-index" id="crop-index"></div>
+    <div class="crop-ai-badge" id="crop-ai-badge" title="AI(Real-ESRGAN)로 확정한 이미지 — 원본으로 되돌리면 사라짐">AI 업스케일</div>
     <div class="crop-bar" id="crop-bar">
       <div class="crop-nav-row"><button type="button" class="crop-nav2" id="crop-prev2-btn">‹ 이전</button><button type="button" class="crop-nav2" id="crop-next2-btn">다음 ›</button></div>
       <span class="crop-info" id="crop-info">불러오는 중...</span>
@@ -255,7 +264,7 @@ function card(it, sub, mark, opt = {}) {
     (stored ? `aes ${it.aes}`
      : sub ? (it.src === 'dup' ? '중복 정리' : '후보 판정') + (it.ts ? ' · ' + it.ts.slice(5, 16).replace('T', ' ') : '')
      : `aes ${it.aes} · sim ${it.sim}` + (it.model != null ? ` · 취향 ${(1 - it.model).toFixed(3)}` : ''));   // 서버는 '제거될 가능성' — 높을수록 좋게 뒤집어 표시
-  d.innerHTML = `<img loading="lazy" alt=""><span class="badge"></span><button class="zoom" title="자르기 / 크게 보기">⤢</button><div class="meta"></div>`;
+  d.innerHTML = `<img loading="lazy" alt=""><span class="badge"></span><button class="zoom" title="자르기 / 크게 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/></svg></button><div class="meta"></div>`;
   d.querySelector('img').src = imgUrl(it.name, sub);
   d.querySelector('.meta').textContent = (it.crop ? '✂ 자르기 일치 · ' : '') + (it.simseed === undefined ? meta
     : (it.simseed === null ? '기준 이미지 · ' : `유사 ${it.simseed} · `) + meta);
@@ -651,6 +660,7 @@ const cropEditor = (function () {
   const restoreBtn = $('#crop-restore-btn'), originToggle = $('#crop-origin-toggle'), originView = $('#crop-origin-view');
   const bar = $('#crop-bar'), prevBtn = $('#crop-prev-btn'), nextBtn = $('#crop-next-btn');
   const indexEl = $('#crop-index'), labelEl = $('#crop-label');
+  const aiBadge = $('#crop-ai-badge');
   const rotateBtn = $('#crop-rotate-btn');
   let cropper = null, st = null, saving = false, activeLayer = null, fromViewer = false, rotating = false;
   let suspendLimit = false, limiting = false, openToken = 0;
@@ -787,9 +797,12 @@ const cropEditor = (function () {
     st = {item: d, name: fileOf(d), rot: 0};
     d.scrollIntoView({behavior: 'auto', block: 'center'});   // 닫으면 마지막에 편집한 이미지가 바로 보이게
     restoreBtn.style.visibility = 'hidden';
+    aiBadge.classList.remove('on');            // AI 확정 기록이 있으면 crop-info 응답 뒤 다시 켠다
     resetOriginView();
     fetch(`/image/crop-info?dir=${DIR}&filename=${enc2(st.name)}`).then(r => r.json()).then(j => {
-      if (token !== openToken || !j.has_origin) return;
+      if (token !== openToken) return;
+      aiBadge.classList.toggle('on', !!j.ai);
+      if (!j.has_origin) return;
       restoreBtn.style.visibility = 'visible'; st.ov = j.ov; originToggle.style.visibility = 'visible';
     }).catch(() => {});
     saveBtn.disabled = true; aiBtn.disabled = true; rotateBtn.disabled = true;
@@ -871,23 +884,28 @@ const cropEditor = (function () {
       return true;
     } catch (e) { suspendLimit = false; console.error(e); return false; }
   }
+  // 이미지는 가로·세로 중 최소 한쪽은 틀을 덮는다(contain 까지 축소 — 가로로 긴 이미지는 위아래 블러 여백, 2026-11-28)
+  function clampAxis(pos, size, bPos, bSize, wasSmall) {
+    if (size < bSize - 0.5) {
+      if (!wasSmall) pos = bPos + (bSize - size) / 2;
+      return Math.min(Math.max(pos, bPos), bPos + bSize - size);
+    }
+    return Math.max(Math.min(pos, bPos), bPos + bSize - size);
+  }
   function limitCanvas(c, layer) {
     if (suspendLimit || limiting) return;
     limiting = true;
     try {
       const cv = c.getCanvasData(), b = c.getCropBoxData();
-      if (cv.height < b.height - 0.5) {
-        c.setCropBoxData({left: b.left, top: b.top, width: cv.height * RATIO_W / RATIO_H, height: cv.height});
+      if (cv.height < b.height - 0.5 && cv.width < b.width - 0.5) {
+        const w = Math.max(cv.width, cv.height * RATIO_W / RATIO_H);
+        c.setCropBoxData({left: b.left, top: b.top, width: w, height: w * RATIO_H / RATIO_W});
         limiting = false; limitCanvas(c, layer); return;
       }
-      let left = cv.left, top = cv.top;
-      top = Math.max(Math.min(top, b.top), b.top + b.height - cv.height);
-      const narrow = cv.width < b.width - 0.5;
-      if (narrow) {
-        if (!layer._narrow) left = b.left + (b.width - cv.width) / 2;
-        left = Math.min(Math.max(left, b.left), b.left + b.width - cv.width);
-      } else left = Math.max(Math.min(left, b.left), b.left + b.width - cv.width);
-      layer._narrow = narrow;
+      const narrow = cv.width < b.width - 0.5, low = cv.height < b.height - 0.5;
+      const left = clampAxis(cv.left, cv.width, b.left, b.width, layer._narrow);
+      const top = clampAxis(cv.top, cv.height, b.top, b.height, layer._low);
+      layer._narrow = narrow; layer._low = low;
       if (Math.abs(left - cv.left) > 0.5 || Math.abs(top - cv.top) > 0.5) c.setCanvasData({left, top});
     } catch (e) { console.error(e); } finally { limiting = false; }
   }
@@ -924,10 +942,11 @@ const cropEditor = (function () {
           crop: () => { if (layer._padBlur) layer._padBlur(); if (layer._ready) limitCanvas(c, layer); if (c === cropper) updateInfo(); },
           zoom: (e) => {
             if (layer._ready && !suspendLimit) {   // applyFrame/fitFullFrame 이 배치하는 동안엔 막지 않는다
-              const minRatio = c.getCropBoxData().height / c.getImageData().naturalHeight;
+              const b = c.getCropBoxData(), im = c.getImageData();
+              const minRatio = Math.min(b.height / im.naturalHeight, b.width / im.naturalWidth);
               if (e.detail.ratio < minRatio - 1e-6) {
                 e.preventDefault();
-                if (c.getImageData().height > c.getCropBoxData().height + 0.5) setTimeout(() => c.zoomTo(minRatio), 0);
+                if (im.height > b.height + 0.5 && im.width > b.width + 0.5) setTimeout(() => c.zoomTo(minRatio), 0);
                 return;
               }
             }
