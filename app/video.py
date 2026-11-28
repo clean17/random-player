@@ -1,6 +1,7 @@
 import os
 import json
 import random
+import shutil
 import subprocess
 import threading
 import time, gc
@@ -603,6 +604,63 @@ def try_trash_with_backoff(path, attempts=5, base=0.2):
             raise                           # 다른 오류면 즉시 전파
     return False
 
+def _deleted_root(video_directory):
+    """영상 디렉토리의 상위 폴더 아래 deleted/ — 이미지 갤러리 삭제(app/image.py delete_images_task)와 같은 규칙.
+    틱톡2024 는 이미지 갤러리들과 같은 igdata/_data/deleted 를 쓴다. 영상 목록은 영상 디렉토리 안만 훑으므로 섞이지 않는다."""
+    return os.path.join(os.path.dirname(os.path.realpath(video_directory)), 'deleted')
+
+
+def _move_retry(src, dst, attempts=5, base=0.2):
+    """shutil.move(다른 볼륨이면 복사 후 삭제) + 재생 중 잠김(WinError 5/32/33)이면 지수 백오프 재시도.
+    끝내 실패하면 마지막 예외를 그대로 올린다."""
+    for i in range(attempts):
+        try:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(src, dst)
+            return
+        except OSError as e:
+            locked = getattr(e, 'winerror', None) in (5, 32, 33) or isinstance(e, PermissionError)
+            if not locked or i == attempts - 1:
+                raise
+            gc.collect()
+            time.sleep(base * (2 ** i))
+
+
+def _video_cache_paths(video_directory, rel):
+    """영상 rel 의 포스터(thumb/video_poster/<rel>.webp)와, 폴더를 나누기 전 방식의 썸네일(thumb/<rel>.webp).
+    옛 썸네일 자리는 같은 이름 이미지(a.jpg)의 것일 수 있으니 그런 이미지가 없을 때만 영상 것으로 본다."""
+    from utils.image_thumbs import video_thumb_path, thumb_path, IMG_EXT
+    out = [os.path.normpath(video_thumb_path(video_directory, rel))]
+    stem = os.path.join(video_directory, os.path.splitext(rel)[0])
+    if not any(os.path.exists(stem + e) for e in IMG_EXT):
+        out.append(os.path.normpath(thumb_path(video_directory, rel)))
+    return out
+
+
+def move_video_to_deleted(video_directory, rel):
+    """영상과 그 포스터·썸네일을 deleted/ 로 옮긴다(2026-11-28, 전엔 영상만 휴지통 — UNC 경로에선 휴지통이 동작하지 않는다).
+    deleted/<파일명> (하위 폴더 구조 없이, 이름이 겹치면 ' (2)' 번호), 포스터는 deleted/thumb/video_poster/<옮긴 이름>.webp,
+    옛 썸네일은 deleted/thumb/<옮긴 이름>.webp — deleted 를 기준 폴더로 본 갤러리 규칙과 같은 자리라 짝이 유지된다.
+    영상이 이미 없으면 남은 포스터·썸네일만 옮긴다. 영상 이동이 실패하면 예외(포스터는 건드리지 않는다)."""
+    from utils.image_thumbs import video_thumb_path, thumb_path
+    root = _deleted_root(video_directory)
+    src = os.path.normpath(os.path.join(video_directory, rel))
+    name = os.path.basename(rel)
+    if os.path.exists(src):
+        dst = _unique_path(os.path.join(root, name))
+        _move_retry(src, dst)
+        name = os.path.basename(dst)
+    caches = _video_cache_paths(video_directory, rel)
+    targets = [video_thumb_path(root, name), thumb_path(root, name)]
+    for p, t in zip(caches, targets):
+        if os.path.exists(p):
+            try:
+                _move_retry(p, _unique_path(os.path.normpath(t)))
+            except OSError as e:
+                print(f"[WARN] video cache move failed: {p} -> {e}")
+    return name
+
+
 @video.route('/delete/<path:filename>', methods=['POST'])
 @login_required
 def delete_video(filename):
@@ -617,14 +675,12 @@ def delete_video(filename):
         return '', 404
 
     if os.path.exists(file_path):
-        normalized_path = os.path.normpath(file_path)
+        rel = os.path.relpath(file_path, os.path.realpath(video_directory))
         try:
-            # send2trash(normalized_path) # 휴지통
-            try_trash_with_backoff(normalized_path)
+            move_video_to_deleted(video_directory, rel)
         except OSError as e:
-            print(f"Error: {e}") # 0x80270027은 “그 파일/폴더 지금 누가 쓰는 중이라 휴지통 이동 못 함” 이라는 뜻
-        except TrashPermissionError as e:
-            print(f"Permission Error: {e}")
+            print(f"[ERROR] video delete(move) failed: {file_path} -> {e}")
+            return '', 500   # 화면이 '삭제 실패'로 알리고 카운트를 되돌린다 — 예전엔 실패해도 204 라 지워진 줄 알았다
 
         # 지워진 영상의 예약/원위치 기록도 같이 정리 (안 하면 없는 파일을 계속 옮기려 든다)
         key = str(directory)
