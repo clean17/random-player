@@ -141,6 +141,54 @@ button:hover {
     word-break: break-word;
     text-align: center;
 }
+/* 화면 안 확인창 — common.js showConfirmDialog() (confirm()은 전체화면을 풀어버려서) */
+.confirm-dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483002; /* 토스트보다도 위 */
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center; /* 가운데에서 살짝 위 — 아래 padding 이 더 커서 중심이 5vh 쯤 위로 올라간다 */
+    justify-content: center;
+    padding: 16px 16px calc(16px + 10vh);
+}
+.confirm-dialog {
+    background: #222;
+    color: #fff;
+    border-radius: 8px;
+    padding: 18px 20px 14px;
+    max-width: min(90vw, 520px);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+    font-size: 16px;
+}
+.confirm-dialog-message {
+    white-space: pre-line;
+    word-break: break-all;
+    margin-bottom: 16px;
+}
+.confirm-dialog-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.confirm-dialog-buttons button {
+    font-size: 16px;
+    padding: 6px 16px;
+    border-radius: 5px;
+    border: 1px solid #555;
+    background: #333;
+    color: #fff;
+    cursor: pointer;
+}
+.confirm-dialog-buttons button:focus-visible,
+.confirm-dialog-buttons button:focus {
+    outline: 2px solid #4da3ff;
+    outline-offset: 1px;
+}
+.confirm-dialog-buttons .confirm-ok.danger {
+    background: #b3261e;
+    border-color: #b3261e;
+}
 @keyframes fadeInOut {
     0% { opacity: 0; transform: translateY(10px); }
     10% { opacity: 1; transform: translateY(0); }

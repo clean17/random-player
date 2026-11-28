@@ -858,24 +858,33 @@ function onPlayerEnded() {
     }
 }
 
-function delVideo() {
+// 2026-11-29: confirm() → showConfirmDialog(common.js). 브라우저 confirm()은 띄우는 순간 전체화면을
+// 강제로 풀어서, 화면 안 확인창으로 바꿨다(Enter=확인, Esc=취소 — 전체화면 동안 Esc 는 enableFullscreenEscLock() 으로 페이지가 받아 확인창만 닫힌다).
+async function delVideo() {
     if (currentVideo) {
         const deletedVideo = currentVideo; // currentVideo는 아래에서 다음 영상으로 바뀌므로 미리 캡처
-        if (confirm(`Delete \r\n ${deletedVideo} ?`)) {
-            keepFullscreenOnDelete = isFullscreen();
-            clearTimeout(keepFullscreenTimer);
-            keepFullscreenTimer = setTimeout(function() { keepFullscreenOnDelete = false; }, 4000);
-            cancelSyncOffsetPost(); // 삭제될 영상이라 디바운스 중이던 값은 보낼 필요 없음 (아래서 0으로 정리함)
-            initVideoSrc() // 삭제하려는 파일이 사용중이면 접근이 안된다 (서버에서 스트림 중이므로 삭제가 안된다)
+        if (await showConfirmDialog(`Delete\n${deletedVideo} ?`, {danger: true})) {
+            // confirm()과 달리 확인창이 떠 있어도 재생은 계속되므로, 그 사이 영상이 끝나 다음으로
+            // 넘어갔을 수 있다 — 그땐 지금 보는 영상은 건드리지 않고 삭제 요청만 보낸다
+            const stillCurrent = currentVideo === deletedVideo;
+            if (stillCurrent) {
+                keepFullscreenOnDelete = isFullscreen();
+                clearTimeout(keepFullscreenTimer);
+                keepFullscreenTimer = setTimeout(function() { keepFullscreenOnDelete = false; }, 4000);
+                cancelSyncOffsetPost(); // 삭제될 영상이라 디바운스 중이던 값은 보낼 필요 없음 (아래서 0으로 정리함)
+                initVideoSrc() // 삭제하려는 파일이 사용중이면 접근이 안된다 (서버에서 스트림 중이므로 삭제가 안된다)
+            }
 
             // 삭제 응답을 기다리지 않고 바로 다음 영상을 불러온다 — 삭제 자체는 백그라운드에서 처리
             if (totalVideoCount !== null) {
                 totalVideoCount = Math.max(0, totalVideoCount - 1);
                 updateVideoCountDisplay();
             }
-            currentVideo = '';
-            updateHeartButton();
-            getVideo();
+            if (stillCurrent) {
+                currentVideo = '';
+                updateHeartButton();
+                getVideo();
+            }
 
             axios.post(`/video/delete/${encodeURIComponent(deletedVideo)}?dir=${dir}`)
                 .then(response => {
@@ -1375,6 +1384,10 @@ document.addEventListener('webkitfullscreenchange', handleFullscreenChangeDuring
 document.addEventListener('mozfullscreenchange', handleFullscreenChangeDuringDelete);
 document.addEventListener('MSFullscreenChange', handleFullscreenChangeDuringDelete);
 
+// 2026-11-29: 전체화면 동안 Esc 를 페이지가 받게 잠가둔다(common.js). 삭제 확인창에서 Esc 로 취소만 하고
+// 전체화면은 유지하기 위해서. 확인창이 없을 땐 아래 키 처리 'Escape' → exitFullscreen() 으로 평소처럼 풀린다.
+enableFullscreenEscLock();
+
 function exitFullscreen() {
     if (document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) {
         if (document.exitFullscreen) {
@@ -1491,6 +1504,8 @@ function wheelEvent(evnet) {
 function videoKeyEvent(event) {
     // 검색창 등에 글자를 칠 때는 영상 단축키(←/→, 스페이스 등)를 쓰지 않는다
     const tg = event.target;
+    // Esc 는 전체화면 동안 페이지가 잡아두므로(enableFullscreenEscLock) 입력창에 있어도 전체화면 해제는 여기서 한다
+    if (event.key === 'Escape' && isFullscreen()) { exitFullscreen(); return; }
     if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
     let currentTime, duration;
     let isVideoJS = false;
