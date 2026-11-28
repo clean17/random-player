@@ -9,6 +9,7 @@
     <link href="//vjs.zencdn.net/8.3.0/video-js.min.css" rel="stylesheet">
     <script src="//vjs.zencdn.net/8.3.0/video.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="/static/js/common.js?v={{ version }}"></script>{# 공통 토스트 showDebugToast 등 #}
 </head>
 <body class="page-video legacy-video-page">
     <div class="top-bar">
@@ -106,8 +107,8 @@
             <source src="" type="video/mp4">
         </video>#}
     </div>
-    <div id="sync-message"></div>
-    <div id="volume-message"></div>
+    {# 좌상단 상태 표시 하나로 통일(2026-11-29) — 볼륨·싱크·A-B 반복·위치 이동. video.js showOsd() #}
+    <div id="osd-message"></div>
 
     <script>
         const dir = "{{ directory }}";

@@ -8,8 +8,23 @@ let currentVideo = '';
 const previousVideos = []
 const controls = document.querySelector('#controls');
 const topDiv = document.querySelector('.top-bar');
-const syncMessage = document.getElementById('sync-message');
-const volumeMessage = document.getElementById('volume-message');
+// 좌상단 상태 표시(볼륨·싱크·A-B 반복·위치 이동)는 showOsd() 하나로(2026-11-29).
+// 즐겨찾기 on/off 같은 알림은 프로젝트 공통 토스트 showDebugToast(common.js)를 쓴다.
+const osdMessage = document.getElementById('osd-message');
+function showOsd(text) {
+    if (!osdMessage) return;
+    osdMessage.textContent = text;
+    osdMessage.style.display = 'block';
+    clearTimeout(osdMessage.hideTimeout);
+    osdMessage.hideTimeout = setTimeout(function() { osdMessage.style.display = 'none'; }, 2000);
+}
+// 초 → m:ss.s (1시간 넘으면 h:mm:ss)
+function fmtTime(t) {
+    t = Math.max(0, t || 0);
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    const ss = (s < 10 ? '0' : '') + (h ? Math.floor(s) : s.toFixed(1));
+    return h ? h + ':' + (m < 10 ? '0' : '') + m + ':' + ss : m + ':' + ss;
+}
 const filenameDisplay = document.getElementById('video-filename');
 const videoCountEl = document.getElementById('videoCount');
 let totalVideoCount = null; // 디렉터리 내 전체 영상 개수 (목록을 새로 받아올 때마다 갱신, 삭제 시 즉시 -1)
@@ -960,6 +975,7 @@ heartButton?.addEventListener('click', function() {
         likedVideosSet.delete(currentVideo);
     }
     updateHeartButton();
+    showDebugToast(newLiked ? '♥ 즐겨찾기 추가' : '♡ 즐겨찾기 해제');
     // 하트 상태가 바뀌면 현재 영상이 지금 보고 있는 필터 목록에서 빠지거나(-1) 다시 들어온다(+1) —
     // 목록을 새로 받아올 때까지 기다리지 않고 카운트에 즉시 반영한다(삭제 경로와 동일한 낙관적 갱신).
     const stillInFilter = (likeFilterMode === 'liked') === newLiked;
@@ -971,6 +987,7 @@ heartButton?.addEventListener('click', function() {
     hasPendingLikeMove = true;       // 이 영상에서 넘어갈 때 서버에 실제 파일 이동을 시킨다
     axios.post('/video/like', {dir: dir, filename: likedVideo, liked: newLiked})
         .catch(() => { // 저장 실패 — 낙관적으로 바꾼 캐시/카운트를 되돌린다
+            showDebugToast('즐겨찾기 저장 실패 — 원래대로 돌렸어요');
             if (newLiked) likedVideosSet.delete(likedVideo);
             else likedVideosSet.add(likedVideo);
             if (currentVideo === likedVideo) updateHeartButton();
@@ -1088,6 +1105,7 @@ prevButton?.addEventListener('click', function () {
         scheduleLikeFlush();
         const videoFilename = extractFilename(decodeURIComponent(prevVideo));
         console.log('prevButton', videoFilename);
+        resetLoop(); // 다음 영상·목록 선택처럼 앞 영상의 A-B 지점을 버린다(남으면 새 영상에서 엉뚱한 구간을 반복/불만 켜짐)
         pushVideoArr(currentVideo)
         currentVideo = prevVideo;
         applySavedSyncOffset(); // selectVideoFromArr()와 동일하게 이 영상의 저장된 싱크 값을 불러온다
@@ -1108,30 +1126,63 @@ function toggleLoop() {
     loopButton.classList.toggle('active', isLooping);
 }
 
-aBtn?.addEventListener('click', function() {
-    isClickAbtn = !isClickAbtn;
-    if (player && !player.isDisposed()) startTime = player.currentTime();
-    if (videoPlayer) startTime = videoPlayer.currentTime;
-    isSectionLooping = isClickAbtn && isClickBbtn
-    aBtn.classList.toggle('active', isClickAbtn);
-    if (isSectionLooping && videoPlayer) {
-        videoPlayer.removeAttribute('controls');
-    } else if (videoPlayer) {
-        videoPlayer.setAttribute('controls', 'controls');
+// A-B 구간 반복(2026-11-29 변경). 예전엔 '['/']'·A/B 버튼이 켜기/끄기 토글이면서 누를 때마다 시각을 덮어써서,
+// ']'를 먼저 누르거나 A 를 다시 잡으려고 '['를 두 번 누르면(꺼짐→뒤에서 켜짐) B 가 A 보다 앞이 돼 두 버튼 불만
+// 켜지고 반복은 안 됐다(반복 조건 endTime > startTime). 이제 키는 항상 '지금 시각을 그 지점으로 지정'이고
+// 해제는 '\'(resetLoop). 버튼은 마우스로 끌 방법이 필요해 켜진 버튼을 누르면 그 지점만 해제한다.
+function loopNow() {
+    if (player && !player.isDisposed()) return player.currentTime();
+    return videoPlayer ? videoPlayer.currentTime : 0;
+}
+const showLoopMessage = showOsd;
+const fmtLoopTime = fmtTime;
+function applyLoopState() {
+    isSectionLooping = isClickAbtn && isClickBbtn && endTime > startTime;
+    aBtn?.classList.toggle('active', isClickAbtn);
+    bBtn?.classList.toggle('active', isClickBbtn);
+    if (videoPlayer) {
+        if (isSectionLooping) videoPlayer.removeAttribute('controls');
+        else videoPlayer.setAttribute('controls', 'controls');
     }
+}
+function setLoopA() {
+    startTime = loopNow();
+    isClickAbtn = true;
+    let msg = 'A ' + fmtLoopTime(startTime);
+    if (isClickBbtn && endTime <= startTime) {   // B 가 새 A 보다 앞이면 그 B 는 쓸 수 없다 — 해제
+        isClickBbtn = false;
+        endTime = 0;
+        msg += ' · B 해제';
+    }
+    applyLoopState();
+    showLoopMessage(msg + (isSectionLooping ? ' ~ B ' + fmtLoopTime(endTime) + ' 반복' : ''));
+}
+function setLoopB() {
+    const t = loopNow();
+    if (isClickAbtn && t <= startTime) {
+        showLoopMessage('B 는 A(' + fmtLoopTime(startTime) + ') 뒤여야 해요');
+        return;
+    }
+    endTime = t;
+    isClickBbtn = true;
+    applyLoopState();
+    showLoopMessage(isSectionLooping
+        ? 'A ' + fmtLoopTime(startTime) + ' ~ B ' + fmtLoopTime(endTime) + ' 반복'
+        : 'B ' + fmtLoopTime(endTime) + ' (A 를 지정하면 반복)');
+}
+function clearLoopPoint(which) {
+    if (which === 'a') { isClickAbtn = false; startTime = 0; }
+    else { isClickBbtn = false; endTime = 0; }
+    applyLoopState();
+    showLoopMessage(which.toUpperCase() + ' 해제');
+}
+
+aBtn?.addEventListener('click', function() {
+    if (isClickAbtn) clearLoopPoint('a'); else setLoopA();
 });
 
 bBtn?.addEventListener('click', function() {
-    isClickBbtn = !isClickBbtn;
-    if (player && !player.isDisposed()) endTime = player.currentTime();
-    if (videoPlayer) endTime = videoPlayer.currentTime;
-    isSectionLooping = isClickAbtn && isClickBbtn
-    bBtn.classList.toggle('active', isClickBbtn);
-    if (isSectionLooping && videoPlayer) {
-        videoPlayer.removeAttribute('controls');
-    } else if (videoPlayer) {
-        videoPlayer.setAttribute('controls', 'controls');
-    }
+    if (isClickBbtn) clearLoopPoint('b'); else setLoopB();
 });
 
 toggleGainBtn?.addEventListener('click', function() {
@@ -1142,12 +1193,7 @@ toggleGainBtn?.addEventListener('click', function() {
 });
 
 function showSyncMessage() {
-    syncMessage.textContent = 'Audio Sync Offset: ' + audioOffset.toFixed(2) + 's';
-    syncMessage.style.display = 'block';
-    clearTimeout(syncMessage.hideTimeout);
-    syncMessage.hideTimeout = setTimeout(function() {
-        syncMessage.style.display = 'none';
-    }, 2000); // 2초 후 메시지 숨기기
+    showOsd('Audio Sync Offset: ' + audioOffset.toFixed(2) + 's');
 }
 
 // DelayNode는 "이미 디코딩된 오디오를 늦게 내보내는" 것만 가능해서, 오디오를 원본(네이티브
@@ -1283,20 +1329,12 @@ function applySavedSyncOffset() {
     audioOffset = typeof saved === 'number' ? saved : 0;
 }
 
-function showVolumeMessage(isVideoJS) {
-    if (isVideoJS) {
-        volumeMessage.textContent = 'Volume: ' + Math.round(player.volume() * 100) + '%';
-        previousVolume = player.volume()
-    } else {
-        volumeMessage.textContent = 'Volume: ' + Math.round(videoPlayer.volume * 100) + '%';
-        previousVolume = videoPlayer.volume
-    }
-
-    volumeMessage.style.display = 'block';
-    clearTimeout(volumeMessage.hideTimeout);
-    volumeMessage.hideTimeout = setTimeout(function() {
-        volumeMessage.style.display = 'none';
-    }, 2000); // 2초 후 메시지 숨기기
+function showVolumeMessage() {
+    // 예전엔 인자(isVideoJS)로 경로를 골랐는데 호출부 대부분이 인자 없이 불러 video.js 모드에서도 네이티브
+    // 값을 읽었다 — 지금 플레이어를 직접 확인한다
+    const vol = (player && !player.isDisposed() && isVideoJs()) ? player.volume() : (videoPlayer ? videoPlayer.volume : 0);
+    previousVolume = vol;
+    showOsd('Volume: ' + Math.round(vol * 100) + '%');
 }
 
 function isFullscreen() {
@@ -1469,42 +1507,23 @@ function videoKeyEvent(event) {
 
     switch(event.key) {
         case 'ArrowRight':
-            if (event.shiftKey) {
-                if (isVideoJS) {
-                    player.currentTime(Math.min(currentTime + 30, duration));
-                } else {
-                    videoPlayer.currentTime = Math.min(currentTime + 30, duration);
-                }
-            } else {
-                if (isVideoJS) {
-                    player.currentTime(Math.min(currentTime + 5, duration));
-                } else {
-                    videoPlayer.currentTime = Math.min(currentTime + 5, duration);
-                }
-            }
+        case 'ArrowLeft': {
+            // ±5초, Shift ±30초(-30/+30 버튼도 Shift+화살표 이벤트를 보낸다). 이동량과 도착 위치를 좌상단에 표시
+            const step = (event.shiftKey ? 30 : 5) * (event.key === 'ArrowRight' ? 1 : -1);
+            const dur = isFinite(duration) ? duration : Infinity;
+            const target = Math.max(0, Math.min((currentTime || 0) + step, dur));
+            if (isVideoJS) player.currentTime(target);
+            else if (videoPlayer) videoPlayer.currentTime = target;
+            const moved = target - (currentTime || 0);
+            showOsd((moved >= 0 ? '+' : '−') + Math.abs(Math.round(moved)) + '초 · ' + fmtTime(target) +
+                    (isFinite(dur) ? ' / ' + fmtTime(dur) : ''));
             break;
-        case 'ArrowLeft':
-            if (event.shiftKey) {
-                if (isVideoJS) {
-                    player.currentTime(Math.max(currentTime - 30, 0));
-                } else {
-                    videoPlayer.currentTime = Math.max(currentTime - 30, 0);
-                }
-            } else {
-                if (isVideoJS) {
-                    player.currentTime(Math.max(currentTime - 5, 0));
-                } else {
-                    videoPlayer.currentTime = Math.max(currentTime - 5, 0);
-                }
-            }
-            break;
+        }
         case 'ArrowUp':
-            adjustVolume(0.1)
-            showVolumeMessage();
+            adjustVolume(0.1);   // 볼륨 표시는 adjustVolume 이 한다
             break;
         case 'ArrowDown':
-            adjustVolume(-0.1)
-            showVolumeMessage(isVideoJS);
+            adjustVolume(-0.1);
             break;
         case 'a':
         case 'A': // Shift+a는 event.key가 대문자 'A'로 들어온다
@@ -1558,17 +1577,19 @@ function videoKeyEvent(event) {
         case 'F11':
             event.preventDefault();
             break;
-        case '[':
+        case '[':   // 항상 지정(토글 아님). 길게 눌러 생기는 반복 입력은 무시
             event.preventDefault();
-            aBtn.click();
+            if (!event.repeat && aBtn) setLoopA();
             break;
         case ']':
             event.preventDefault();
-            bBtn.click();
+            if (!event.repeat && bBtn) setLoopB();
             break;
         case '\\':
             event.preventDefault();
             resetLoop();
+            if (videoPlayer) videoPlayer.setAttribute('controls', 'controls');
+            showLoopMessage('A-B 반복 해제');
             break;
         default: break;
     }

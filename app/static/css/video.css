@@ -268,25 +268,21 @@ body.legacy-video-page .top-bar a {
 }
 
 
-#sync-message, #volume-message {
+/* 좌상단 상태 표시(볼륨·싱크·A-B 반복·위치 이동) — 하나의 상자, 같은 글자 크기(2026-11-29) */
+#osd-message {
     position: absolute;
+    top: 60px; /* top-bar의 Back 버튼(top:10px) 바로 아래 */
+    left: 10px;
     background-color: rgba(0, 0, 0, 0.7);
     color: white;
     padding: 5px 10px;
     border-radius: 3px;
-    font-size: 14px;
+    font-size: 16px; /* 공통 토스트(.debug-toast, style.css)와 같은 크기 */
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums; /* 숫자가 바뀔 때 폭이 흔들리지 않게 */
     display: none;
     z-index: 5;
-}
-#sync-message {
-    top: 60px; /* top-bar의 Back 버튼(top:10px) 바로 아래 */
-    left: 10px;
-    z-index: 5;
-}
-#volume-message {
-    bottom: 50px;
-    left: 10px;
-    z-index: 5;
+    pointer-events: none;
 }
 
 

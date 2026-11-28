@@ -135,7 +135,7 @@ button:hover {
     color: white;
     padding: 8px 14px;
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 16px; /* 2026-11-29 14→16 — 영상 화면 좌상단 상태 표시(#osd-message)와 통일 */
     animation: fadeInOut 3s ease-in-out forwards;
     max-width: 80vw;
     word-break: break-word;
