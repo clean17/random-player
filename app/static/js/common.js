@@ -50,7 +50,8 @@ function showConfirmDialog(message, opts = {}) {
         okBtn.type = 'button';
         okBtn.textContent = okText;
         okBtn.className = opts.danger ? 'confirm-ok danger' : 'confirm-ok';
-        btns.append(okBtn, cancelBtn); // 브라우저 confirm()과 같은 순서
+        if (opts.alertOnly) btns.append(okBtn);   // showAlertDialog — [확인] 하나만
+        else btns.append(okBtn, cancelBtn);       // 브라우저 confirm()과 같은 순서
         box.append(msg, btns);
         backdrop.appendChild(box);
         document.body.appendChild(backdrop);
@@ -70,7 +71,7 @@ function showConfirmDialog(message, opts = {}) {
             else if (e.key === 'Escape') { e.preventDefault(); close(false); }
             else if (e.key === 'Tab' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                 e.preventDefault();
-                (document.activeElement === okBtn ? cancelBtn : okBtn).focus();
+                (document.activeElement === okBtn && !opts.alertOnly ? cancelBtn : okBtn).focus();
             }
             else if (e.key !== ' ') e.preventDefault(); // Space 는 포커스된 버튼 누르기로 남겨둔다
         }
@@ -81,6 +82,12 @@ function showConfirmDialog(message, opts = {}) {
         okBtn.focus();
     });
     return _confirmDialogPending;
+}
+
+// 화면 안 알림창 (2026-11-29) — 확인창과 같은 모양에 [확인] 버튼만. 브라우저 alert() 대신.
+// 사용: await showAlertDialog('업로드 완료'); — 확인·Enter·Esc·바깥 클릭 어느 쪽으로 닫아도 끝난다.
+function showAlertDialog(message, opts = {}) {
+    return showConfirmDialog(message, Object.assign({}, opts, {alertOnly: true})).then(() => undefined);
 }
 
 // 전체화면 동안 Esc 키를 페이지가 받도록 잡아둔다 (Keyboard Lock API, 2026-11-29).
