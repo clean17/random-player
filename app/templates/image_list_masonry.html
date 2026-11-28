@@ -1331,13 +1331,14 @@
                     handelDelBtn();
                 } else if (dir === 'trip' || dir === 'temp') {
                     // 게스트·ADMIN 모두 확인창(× 버튼과 동일, 2026-11-25). 취소하면 다음 Delete 가 막히지 않게 잠금 해제
-                    if (confirm('Delete the file ?')) {
-                        clickCenterImage();
-                    } else {
-                        isDelRunning = false;
-                    }
+                    // 2026-11-29: confirm() → 공통 화면 안 확인창(common.js showConfirmDialog)
+                    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                        if (ok) clickCenterImage();
+                        else isDelRunning = false;
+                    });
                 } else {
-                    if (confirm('Delete the file ?')) {
+                    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                        if (!ok) { isDelRunning = false; return; } // 취소 후 다음 Delete 가 막히지 않게
                         if (dir === 'stock') {
                             const centerImage = getCenterImage();
                             if (centerImage) {
@@ -1347,7 +1348,7 @@
                             // document.querySelector('.delete-button')?.click()
                             deletePage()
                         }
-                    }
+                    });
                 }
                 break;
             default:
@@ -1441,8 +1442,10 @@
                 // image·image2·move 는 다음 단계로 옮기는 것이라 확인 없이 바로 이동(2026-11-26)
                 if (dir !== 'trip' && dir !== 'temp') {
                     moveAndRemove(imageItem, filename, idx);
-                } else if (confirm('Delete the file ?')) {
-                    moveAndRemove(imageItem, filename, idx);
+                } else {
+                    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                        if (ok) moveAndRemove(imageItem, filename, idx);
+                    });
                 }
             }
         });
@@ -1515,10 +1518,11 @@
             }
 
             if (dir === 'stock' && stock_name !== 'kospil') {
-                if (confirm('Delete the file ?')) {
+                showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                    if (!ok) return;
                     moveStockImage({ target: img });
                     imageItem.remove();
-                }
+                });
                 return;
             }
 
@@ -1596,13 +1600,8 @@
         background: rgba(0, 0, 0, 0.35); color: #fff; font-size: 19px; cursor: pointer;
     }
     .masonry-column .image-item .crop-btn:hover { background: rgba(0, 0, 0, 0.6); }
-    /* refine 은 X(.delete-btn)도 있어 겹친다 — X 를 자르기 버튼과 같은 36px 로 맞추고 자르기는 X 왼쪽에 나란히.
+    /* refine 은 X(.delete-btn)도 있어 겹친다 — 자르기는 X 왼쪽에 나란히(크기는 image.css .delete-btn 이 같은 36px).
        좌상단은 계정명 라벨(.item-label) 자리라 피한다. move 는 X 가 없어 위 기본 위치 그대로 */
-    .masonry-column .image-item .delete-btn:has(~ .crop-btn) {
-        width: 36px; height: 36px;
-        display: flex; align-items: center; justify-content: center;
-        padding: 0; margin: 0; line-height: 1;
-    }
     .masonry-column .image-item .delete-btn ~ .crop-btn { right: 48px; }
     #crop-modal { display: none; position: fixed; inset: 0; z-index: 10000; background: #0b0b0b;   /* 불투명: 뒤 갤러리가 비쳐 깜빡여 보이지 않게 */
                   flex-direction: column; padding: 0; box-sizing: border-box; color: #eee; }

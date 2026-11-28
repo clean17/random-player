@@ -250,9 +250,10 @@
                             idx = imageItem.id.split('-')[1]
                         }
                         if (currentUserName === guestName) {
-                            if (confirm('Delete the file ?')) {
-                                moveImage(filename, idx);
-                            }
+                            // 2026-11-29: confirm() → 공통 화면 안 확인창(common.js showConfirmDialog)
+                            showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                                if (ok) moveImage(filename, idx);
+                            });
                         } else {
                             moveImage(filename, idx);
                         }
@@ -271,9 +272,9 @@
             imageItems.forEach(item => {
                 const img = item.querySelector('.thumbnail');
                 img.addEventListener('click', (event) => {
-                    if (confirm('Delete the file ?')) {
-                        moveStockImage(event);
-                    }
+                    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                        if (ok) moveStockImage(event);
+                    });
                 });
             });
         } else if (dir !== 'refine') {
@@ -332,14 +333,16 @@
                         handelDelBtn();
                     } else if (dir === 'trip' || dir === 'temp') {
                         if (currentUserName === guestName) {
-                            if (confirm('Delete the file ?')) {
-                                clickCenterImage();
-                            }
+                            showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                                if (ok) clickCenterImage();
+                                else isDelRunning = false; // 취소 후 다음 Delete 가 막히지 않게
+                            });
                         } else {
                             clickCenterImage();
                         }
                     } else {
-                        if (confirm('Delete the file ?')) {
+                        showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                            if (!ok) { isDelRunning = false; return; } // 취소 후 다음 Delete 가 막히지 않게
                             if (dir === 'stock') {
                                 const centerImage = getCenterImage();
                                 if (centerImage) {
@@ -349,7 +352,7 @@
                                 // document.querySelector('.delete-button')?.click()
                                 deletePage()
                             }
-                        }
+                        });
                     }
                     break;
                 default:

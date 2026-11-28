@@ -518,7 +518,8 @@ function moveImage(filename, index) {
 nextBtn?.addEventListener('click', () => nextImage());
 previousBtn?.addEventListener('click', () => previousImage());
 delBtn?.addEventListener('click', () => {
-    if (confirm('Delete the file ?')) deletePage();   // 키보드 Delete 는 image_list_masonry.html 에서 따로 confirm
+    // 2026-11-29: confirm() → 공통 화면 안 확인창(common.js). 키보드 Delete 는 각 템플릿에서 따로 띄운다
+    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => { if (ok) deletePage(); });
 })
 
 
