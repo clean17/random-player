@@ -9,10 +9,13 @@ docstring 첫 줄(summary)만 담는다 — 요청/응답 스키마는 없다(�
 - 로그인 없이 누구나 접근 가능(2026-11-27 공개). 단 스펙에는 PUBLIC_BLUEPRINTS 의 블루프린트
   (main, posts, audio) 라우트만 담는다 — 나머지(admin/rds/func/video/image 등)는 존재도 노출하지 않는다.
   블루프린트를 더 공개하려면 PUBLIC_BLUEPRINTS 에 추가한다.
+- 화면(HTML)을 내려주는 라우트는 제외한다(2026-11-27) — 뷰 함수 소스에 render_template 이 있으면 화면으로 본다.
+  JSON/파일 API 만 남는다.
 - 의존성 추가 없음 → pip install 불필요. 앱 재시작 필요(app/__init__.py 에 블루프린트 등록).
 - Try it out 은 같은 오리진·세션 쿠키로 동작한다(before_request CSRF Origin 검사도 통과).
   ⚠️ POST/DELETE 를 실제로 실행하므로 /func/empty-trash-bin 같은 파괴적 엔드포인트 주의.
 """
+import inspect
 import re
 from typing import Any, Dict
 
@@ -23,6 +26,7 @@ swagger_bp = Blueprint('swagger', __name__)
 # 문서에 공개할 블루프린트 이름(= 엔드포인트 접두사). app 에 직접 붙은 라우트(download 등)는 제외된다.
 PUBLIC_BLUEPRINTS = {'main', 'posts', 'audio'}
 _SKIP_PREFIXES = ('/static', '/swagger')
+_PAGE_MARKERS = ('render_template(', 'render_template_string(')
 _CONVERTER_TYPES = {'int': 'integer', 'float': 'number'}
 _ARG_RE = re.compile(r'<(?:([a-zA-Z_]+)(?:\([^)]*\))?:)?([a-zA-Z_][a-zA-Z0-9_]*)>')
 
@@ -50,6 +54,15 @@ _UI_HTML = """<!doctype html>
 </html>"""
 
 
+def _is_page_view(view) -> bool:
+    """뷰 함수가 템플릿(화면)을 렌더링하는지 — 소스를 못 읽으면 화면이 아닌 것으로 본다(API 취급)."""
+    try:
+        src = inspect.getsource(inspect.unwrap(view))
+    except (OSError, TypeError):
+        return False
+    return any(m in src for m in _PAGE_MARKERS)
+
+
 def _build_spec() -> Dict[str, Any]:
     paths = {}  # type: Dict[str, Dict[str, Any]]
     for rule in current_app.url_map.iter_rules():
@@ -58,6 +71,8 @@ def _build_spec() -> Dict[str, Any]:
         if rule.endpoint.split('.', 1)[0] not in PUBLIC_BLUEPRINTS or '.' not in rule.endpoint:
             continue
         view = current_app.view_functions.get(rule.endpoint)
+        if view is not None and _is_page_view(view):
+            continue
         doc = (view.__doc__ or '').strip().splitlines() if view else []
         summary = doc[0].strip() if doc else rule.endpoint
 
