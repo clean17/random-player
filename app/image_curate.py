@@ -373,8 +373,14 @@ def api_candidates():
     since = rnd.get('started') if rnd else None
     # final 은 '제거될 가능성'(높을수록 먼저 뺄 후보) — 화면의 취향 점수는 1-final.
     # 기본(asc) = 취향 낮은 순(제거 후보 먼저), desc = 취향 높은 순 (2026-11-20 사용자 요청)
-    desc = request.args.get('order') == 'desc'
-    order = np.argsort(st['final'] if desc else -st['final'], kind='stable')
+    # random = 미판정 전체에서 무작위(2026-11-28 사용자 요청) — 불러올 때마다 새로 섞는다
+    req_order = request.args.get('order')
+    if req_order == 'random':
+        order_name = 'random'
+        order = np.random.permutation(len(st['final']))
+    else:
+        order_name = 'desc' if req_order == 'desc' else 'asc'
+        order = np.argsort(st['final'] if order_name == 'desc' else -st['final'], kind='stable')
     out, remaining = [], 0
     for i in order:
         nm = st['names'][i]
@@ -392,7 +398,7 @@ def api_candidates():
             out.append(_item(st, int(i)))
     return jsonify({'items': out, 'model': st['model'] is not None,
                     'n_remove': st['n_remove'], 'n_keep': st['n_keep'], 'remaining': remaining,
-                    'round': rnd, 'order': 'desc' if desc else 'asc',
+                    'round': rnd, 'order': order_name,
                     'total': len(st['names']), 'missing': st['missing'], 'cache_ver': _cache_ver()})
 
 

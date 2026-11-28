@@ -206,10 +206,11 @@ const imgUrl = (name, sub, original) =>
   `/image/images?dir=refine&filename=${enc2((sub ? sub + '/' : '') + name)}` + (original ? '&original=1' : '') +
   (vers[name] ? `&v=${vers[name]}` : '');   // 보관함 이미지도 자를 수 있어(2026-11-15) 하위 폴더에도 붙인다
 let tab = 'cand', state = {}, nPer = 100;
-// 후보 정렬 — asc: 취향 낮은 순(기본, 제거 후보 먼저) / desc: 취향 높은 순. 선택값은 이 브라우저에만 저장
+// 후보 정렬 — asc: 취향 낮은 순(기본, 제거 후보 먼저) / desc: 취향 높은 순 / random: 무작위(불러올 때마다 새로).
+// 선택값은 이 브라우저에만 저장
 const ORDER_KEY = 'curate-cand-order';
 let candOrder = 'asc';
-try { if (localStorage.getItem(ORDER_KEY) === 'desc') candOrder = 'desc'; } catch (_) {}
+try { const o = localStorage.getItem(ORDER_KEY); if (o === 'desc' || o === 'random') candOrder = o; } catch (_) {}
 
 // 열 수(1~5). 선택값은 이 브라우저에만 저장. 선택 전에는 기존 갤러리와 같은 폭 기준으로 자동.
 const COL_KEY = 'curate-col-count';
@@ -432,7 +433,7 @@ async function load() {
         `<br>기본값은 <b style="color:var(--keep)">유지</b>입니다. 뺄 이미지만 눌러 <b style="color:var(--rm)">제거</b>로 바꾸고 확정하세요` +
         (j.round ? '. ' : `(유지로 확정한 이미지는 다시 후보에 나오지 않습니다). `) + `제거는 임시 보관함(_review)으로 옮기기만 합니다. ` +
         `표시 수 <select id="nsel">${[50, 100, 150, 300].map(n => `<option ${n === nPer ? 'selected' : ''}>${n}</option>`).join('')}</select> · ` +
-        `정렬 <select id="osel"><option value="asc">취향 낮은 순 (제거 후보 먼저)</option><option value="desc">취향 높은 순</option></select>`;
+        `정렬 <select id="osel"><option value="asc">취향 낮은 순 (제거 후보 먼저)</option><option value="desc">취향 높은 순</option><option value="random">랜덤</option></select>`;
       $('#nsel').onchange = e => { nPer = +e.target.value; load(); };
       // 서버가 이전 버전이면 order 를 모른다(응답에 없음) — 실제로 적용된 순서를 보여 준다
       $('#osel').value = j.order || 'asc';
