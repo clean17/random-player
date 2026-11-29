@@ -846,7 +846,7 @@
                     <th>종목명</th>
                     <th>관리</th>
                     <th class="ms-sortable" data-sort="label"
-                        title="등급 (★ 점수 5점 만점). 점수에 마우스를 올리면 충족/미충족 조건이 보입니다">추천</th>
+                        title="등급 (★ 점수 5점 만점). 점수에 마우스를 올리면 충족/미충족 조건이 보입니다">추천 점수</th>
                     <th class="right">현재가</th>
                     <!-- 과거 날짜 조회 때만 보이는 '추천 당시 가격' 컬럼(2026-11-17 헤더명 '가격' -> '당시 가격').
                          2026-11-29 순서 변경: 현재가 → 당시 가격 → 등락률 -->
@@ -859,7 +859,7 @@
                     <th class="right ms-sortable" data-sort="foreign_net">외국인 순매수</th>
                     <th class="right ms-sortable" data-sort="institution_net">기관 순매수</th>
                     <th class="right ms-sortable" data-sort="foreign_hold_chg5"
-                        title="외국인 지분율(전 거래일 기준)과 5거래일 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                        title="외국인 지분율(전 거래일 기준)과 5거래일 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                     <th>뉴스</th>
                 </tr>
                 </thead>
@@ -879,16 +879,20 @@
                 <thead>
                 <tr>
                     <th>종목명</th>
-                    <th class="right">v2 점수(5점)</th>
+                    <th class="right" title="추천 v2 점수(5점 만점)">추천 점수</th>
+                    <!-- 2026-11-29: 지분율·5일 변화 두 칸을 위 표들과 같은 한 칸(msForeignHoldHtml)으로 합침.
+                         순서: 추천 점수 → 지분율 → 5일 합계 → 현재가 → 당시 가격 → 등락률 → 거래대금 → 거래대금 증가율. 기준일 칸은 제거
+                         (기준일은 지분율 헤더 둘째 줄과 셀 툴팁에 나온다) -->
+                    <th class="right" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th class="right" title="기준일 포함 최근 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원">외국인 순매수(5일 합계)</th>
                     <th class="right">현재가</th>
                     <!-- 과거 날짜 조회 때만 보임(위 추천 표와 같은 규칙·순서, 2026-11-29) -->
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right">등락률</th>
-                    <th class="right">외국인 지분율<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
-                    <th class="right">5일 변화</th>
-                    <th class="right">5일 외국인 순매수</th>
-                    <th>기준일</th>
+                    <!-- 2026-11-29 추가. 2026-11-29 이전 생성분엔 값이 없어 '-' -->
+                    <th class="right" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
+                    <th class="right">거래대금 증가율</th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -908,16 +912,18 @@
                 <thead>
                 <tr>
                     <th>종목명</th>
+                    <th class="right" title="추천 v2 점수(5점 만점)">추천 점수</th>
                     <!-- 2026-11-29: 위 추천 표와 같은 순서(현재가 → 당시 가격 → 등락률). 당시 가격은 과거 날짜 조회 때만 -->
                     <th class="right">현재가</th>
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right">등락률</th>
+                    <!-- 2026-11-29 추가. 이전 생성분엔 값이 없어 '-' -->
+                    <th class="right" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
                     <th class="right">거래대금 증가율</th>
                     <th class="right">종가위치</th>
                     <th class="right">60일선 이격</th>
-                    <th class="right">v2 점수(5점)</th>
-                    <th class="right">외국인 지분율(5일)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th class="right">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -2317,11 +2323,17 @@
         return `<span class="ms-owned-badge ${cls}">${label}</span>`;
     }
 
-    function msStockNameCellHtml(name, code, logoUrl, auditInfo, suppressOwnedEnv) {
+    // 참고 표(첫 급등·외국인 급증)에서 같은 회차 추천 목록에도 있는 종목 — 보유(모의)와 같은 배지 모양(2026-11-29, 예전 ★ 대체)
+    function msInPicksBadgeHtml(inPicks) {
+        return inPicks ? '<span class="ms-owned-badge ms-in-picks-badge" title="위 추천 목록에도 있음">추천 종목</span>' : '';
+    }
+
+    // extraBadgeHtml: 종목명 옆에 더 붙일 배지(예: msInPicksBadgeHtml)
+    function msStockNameCellHtml(name, code, logoUrl, auditInfo, suppressOwnedEnv, extraBadgeHtml) {
         return `<span class="ms-stock-name" data-stk-cd="${code}">
             ${msStockIconHtml(name, code, logoUrl)}
             <span class="ms-stock-info">
-                <span class="ms-stock-nm">${name ?? ''}${msAuditBadgeHtml(auditInfo)}${msOwnedBadgeHtml(code, suppressOwnedEnv)}</span>
+                <span class="ms-stock-nm">${name ?? ''}${msAuditBadgeHtml(auditInfo)}${msOwnedBadgeHtml(code, suppressOwnedEnv)}${extraBadgeHtml || ''}</span>
                 <span class="ms-stock-code">${code ?? ''}</span>
             </span>
         </span>`;
@@ -2499,7 +2511,7 @@
         const ch = Number(p.foreign_hold_chg5);
         const chText = `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%p`;
         const surge = ch >= MS_FOREIGN_SURGE_PP;
-        const title = `기준일 ${p.foreign_flow_date ?? '-'}, 5일 외국인 순매수 ${p.foreign_net5_eok != null ? p.foreign_net5_eok + '억' : '-'}`;
+        const title = `기준일 ${p.foreign_flow_date ?? '-'}, 외국인 순매수(5일 합계) ${p.foreign_net5_eok != null ? p.foreign_net5_eok + '억' : '-'}`;
         return `<span title="${title}">${hold} <span class="${msPnlClass(ch)}"${surge ? ' style="font-weight:700;"' : ''}>(${chText}${surge ? ' 급증' : ''})</span></span>`;
     }
 
@@ -2541,45 +2553,57 @@
 
     function renderFirstJump(data) {
         const tbody = document.querySelector('#table-first-jump tbody');
-        const rows = data.first_jump;   // 2026-11-14 이전 파일/구버전 스냅샷엔 없음(null)
+        const rows = msFirstJumpRows(data);   // 2026-11-14 이전 파일/구버전 스냅샷엔 없음(null)
         if (!tbody || !msSubBlockHeader('first-jump', rows,
-                `조건: ${data.first_jump_rule || ''} · 백테스트에선 8~10% 구간이 가장 좋았음`)) return;
+                `조건: ${data.first_jump_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 백테스트에선 8~10% 구간이 가장 좋았음`)) return;
         if (!rows.length) {
             tbody.innerHTML = msEmptyRowHtml('#table-first-jump');
             return;
         }
         tbody.innerHTML = rows.map(r => `
         <tr>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null)}${r.in_picks ? ' <span class="ms-positive" title="위 추천 목록에도 있음">★</span>' : ''}</td>
+          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks))}</td>
+          <td class="right">${msScore5(r.points)}</td>
           ${msPicksPriceCellsHtml(r)}
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
+          <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
           <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
           <td class="right">${r.clv != null ? Number(r.clv).toFixed(2) : '-'}</td>
           <td class="right">${r.ma60_gap != null ? (r.ma60_gap >= 0 ? '+' : '') + Number(r.ma60_gap).toFixed(1) + '%' : '-'}</td>
-          <td class="right">${msScore5(r.points)}</td>
           <td class="right">${msForeignHoldHtml(r)}</td>
         </tr>`).join('');
     }
 
+    // 2026-11-29: 참고 표(외국인 지분율 급증·첫 급등)는 추천 점수 2.0(5점 만점) 미만을 화면에서 뺀다
+    // (외국인 급증 처음 1.0 → 같은 날 2.0, 첫 급등도 같은 기준) — v2 points(0~10) 4 미만. 점수가 없으면(구버전) 그대로 둔다.
+    // ⚠️ 외국인 급증은 서버가 지분율 변화 상위 FOREIGN_SURGE_LIST_N(20)개만 저장하므로, 뺀 만큼 20개보다 적게 보일 수 있다.
+    const MS_SUB_MIN_SCORE5 = 2.0;
+    function msMinScoreRows(rows) {
+        if (rows == null) return null;   // 2026-11-14 이전 파일엔 없음(null) — 블록 자체를 숨긴다
+        return rows.filter(r => r.points == null || Number(r.points) / 2 >= MS_SUB_MIN_SCORE5);
+    }
+    function msForeignSurgeRows(data) { return msMinScoreRows(data.foreign_surge); }
+    function msFirstJumpRows(data) { return msMinScoreRows(data.first_jump); }
+
     function renderForeignSurge(data) {
         const tbody = document.querySelector('#table-foreign-surge tbody');
-        const rows = data.foreign_surge;   // 2026-11-14 이전 파일엔 없음(null)
+        const rows = msForeignSurgeRows(data);
         if (!tbody || !msSubBlockHeader('foreign-surge', rows,
-                `조건: ${data.foreign_surge_rule || ''} · 유동성 종목 전체 대상, 추천 점수와 무관`)) return;
+                `조건: ${data.foreign_surge_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 유동성 종목 전체 대상`)) return;
         if (!rows.length) {
             tbody.innerHTML = msEmptyRowHtml('#table-foreign-surge');
             return;
         }
         tbody.innerHTML = rows.map(r => `
         <tr>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null)}${r.in_picks ? ' <span class="ms-positive" title="위 추천 목록에도 있음">★</span>' : ''}</td>
+          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks))}</td>
           <td class="right">${msScore5(r.points)}</td>
+          <td class="right">${msForeignHoldHtml(r)}</td>
+          <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
           ${msPicksPriceCellsHtml(r)}
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
-          <td class="right">${r.foreign_hold_ratio != null ? Number(r.foreign_hold_ratio).toFixed(1) + '%' : '-'}</td>
-          <td class="right ms-positive" style="font-weight:700;">+${Number(r.foreign_hold_chg5).toFixed(2)}%p</td>
-          <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
-          <td>${r.foreign_flow_date ?? '-'}</td>
+          <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
+          <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
         </tr>`).join('');
     }
     let msPicksSort = { key: null, dir: 'desc' };  // key=null이면 기본 정렬(등급 → 점수 내림차순)
@@ -2637,7 +2661,7 @@
         renderFirstJump(data);
         renderForeignSurge(data);
         renderForeignBasis(data);
-        if (isPastDate) loadPicksLivePrices([...picks, ...(data.first_jump || []), ...(data.foreign_surge || [])]);
+        if (isPastDate) loadPicksLivePrices([...picks, ...(msFirstJumpRows(data) || []), ...(msForeignSurgeRows(data) || [])]);
     }
 
     let msPicksShowLive = false;                 // 과거 날짜 조회 중이면 true — 가격/현재가 컬럼을 나눠 보여준다
@@ -2652,7 +2676,9 @@
         if (!(base > 0)) return msFmtWon(live);
         const pct = (live / base - 1) * 100;
         const pctText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
-        return `<span class="${msPnlClass(pct)}">${msFmtWon(live)}(${pctText})</span>`;
+        // 괄호 안 등락이 ±10% 이상(표시값 기준)이면 외국인 지분율 '급증' 표시와 같은 굵기(700)로 강조(2026-11-29)
+        const bold = Math.abs(Number(pct.toFixed(1))) >= 10 ? ' style="font-weight:700;"' : '';
+        return `<span class="${msPnlClass(pct)}">${msFmtWon(live)}<span${bold}>(${pctText})</span></span>`;
     }
 
     // 가격 칸: 오늘이면 [현재가], 과거 날짜면 [실제 현재가(당시 대비 %)][당시 가격] — 추천 표·참고 표 공용(2026-11-29)
@@ -2694,8 +2720,9 @@
     }
 
     // 점수 표시는 5점 만점 소수 1자리(2026-11-16 사용자 요청). v2 points(0~10) → points/2.
+    // 2026-11-29: 위 추천 칸과 같은 '★ 4.5' 모양으로(헤더도 'v2 점수(5점)' → '점수')
     function msScore5(points) {
-        return points == null ? '-' : (Number(points) / 2).toFixed(1);
+        return points == null ? '-' : `★ ${(Number(points) / 2).toFixed(1)}`;
     }
 
     // 추천 칸: '적극매수 (★ 4.5)'. 상승여력 칸은 등급에서 파생돼 내용이 같아서 2026-11-16 합쳤다.

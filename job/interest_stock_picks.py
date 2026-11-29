@@ -223,6 +223,7 @@ def _first_jump_list(uni: pd.DataFrame, pick_codes: List[str], fhold: Optional[p
             'stock_code': r.code, 'stock_name': r.name,
             'current_price': _num(r.close), 'today_price_change_pct': _num(r.chg, 2),
             'trading_value_change_pct': round(_num(r.tvr) * 100, 0) if _num(r.tvr) is not None else None,
+            'current_trading_value': _num(r.today_tv),   # 2026-11-29 화면 거래대금 칸용. 이전 파일엔 없음
             'clv': _num(r.clv, 2), 'ma60_gap': _num(r.ma60_gap, 1),
             'points': int(r.points), 'in_picks': r.code in pick_codes,
             **_foreign_info(fhold, r.code),
@@ -402,9 +403,13 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         cand = fhold[(fhold['chg5'] >= FOREIGN_SURGE_PP) & fhold.index.isin(u.index)]
         for code, fr in cand.sort_values('chg5', ascending=False).head(FOREIGN_SURGE_LIST_N).iterrows():
             ur = u.loc[code]
+            tvr_s = _num(ur['tvr'])
             foreign_surge.append({
                 'stock_code': code, 'stock_name': ur['name'],
                 'current_price': _num(ur['close']), 'today_price_change_pct': _num(ur['chg'], 2),
+                # 2026-11-29: 화면 표에 거래대금·거래대금 증가율 칸 추가(추천 표와 같은 정의). 이전 파일엔 없음
+                'current_trading_value': _num(ur['today_tv']),
+                'trading_value_change_pct': round(tvr_s * 100, 0) if tvr_s is not None else None,
                 'points': int(ur['points']), 'in_picks': code in codes,
                 'foreign_hold_ratio': _num(fr['hold'], 2), 'foreign_hold_chg5': _num(fr['chg5'], 2),
                 'foreign_net5_eok': _num(fr['net5_eok'], 0), 'foreign_flow_date': fr['date'],
