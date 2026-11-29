@@ -152,6 +152,18 @@ function fastScrollTo(el, left, duration = 60) {
 }
 
 
+// 2026-11-29: 그래프 이미지 URL. 저점매수 그래프는 F:\5below20(/kospil/), 관심종목 그래프는
+// F:\interest_stocks\{년}\{월}\{일}(/interest/)에 있다. 즐겨찾기는 종목의 '최신 행'을 보여주는데 그게 저점 행이면
+// /interest/에서 찾다가 404가 났다(115180 큐리언트: 최신 행 low_v2 '20261127_(19시 56분)_큐리언트_115180.webp').
+// target이 없으면(집계 쿼리) 파일명 형식으로 판정: 저점 'YYYYMMDD_(..', 관심 'YYYYMMDD 이름 [코드].webp'.
+function stockGraphSrc(r) {
+    const file = String(r.graph_file ?? "");
+    const t = String(r.target ?? "");
+    const isLow = t ? (t.startsWith("low") || t.endsWith("_low")) : /^\d{8}_\(/.test(file);
+    return `https://chickchick.kr/image/stock-graphs/${isLow ? "kospil" : "interest"}/${encodeURIComponent(file)}`;
+}
+
+
 // ---------- 메인 ----------
 function renderTradingCardHtml(track, rows) {
     if (!track) return;
@@ -171,9 +183,8 @@ function renderTradingCardHtml(track, rows) {
         const pChg = toFloat(r.today_price_change_pct) ?? 0;
 
         const hasImg = !!r.graph_file;
-        const encoded_url = encodeURIComponent(String(r.graph_file ?? ""));
         const imgHtml = hasImg
-            ? `<img class="preview" loading="lazy" src="https://chickchick.kr/image/stock-graphs/interest/${encoded_url}" alt="미리보기" />`
+            ? `<img class="preview" loading="lazy" src="${stockGraphSrc(r)}" alt="미리보기" />`
             : `<span class="hint">그래프 없음</span>`;
 
         return `
@@ -248,9 +259,8 @@ function renderSummaryCardHtml(track, rows) {
         const formatted_date2 = fmtDate(d2);
 
         const hasImg = !!r.graph_file;
-        const encoded_url = encodeURIComponent(String(r.graph_file ?? ""));
         const imgHtml = hasImg
-            ? `<img class="preview" loading="lazy" src="https://chickchick.kr/image/stock-graphs/interest/${encoded_url}" alt="미리보기" />`
+            ? `<img class="preview" loading="lazy" src="${stockGraphSrc(r)}" alt="미리보기" />`
             : `<span class="hint">그래프 없음</span>`;
 
         return `
@@ -325,9 +335,8 @@ function renderFavoriteCardHtml(track, rows) {
         const formatted_date2 = fmtDate(d2);
 
         const hasImg = !!r.graph_file;
-        const encoded_url = encodeURIComponent(String(r.graph_file ?? ""));
         const imgHtml = hasImg
-            ? `<img class="preview" loading="lazy" src="https://chickchick.kr/image/stock-graphs/interest/${encoded_url}" alt="미리보기" />`
+            ? `<img class="preview" loading="lazy" src="${stockGraphSrc(r)}" alt="미리보기" />`
             : `<span class="hint">그래프 없음</span>`;
 
         return `
