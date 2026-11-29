@@ -175,6 +175,7 @@
            #table-mystocks-holdings에만 있어 아이콘 레이아웃이 깨졌었다 — 추가. */
         #table-mystocks-holdings .ms-stock-name,
         #table-picks .ms-stock-name,
+        #table-after-close .ms-stock-name,
         #table-foreign-surge .ms-stock-name,
         #table-first-jump .ms-stock-name {
             display: flex;
@@ -871,6 +872,37 @@
                 </thead>
                 <tbody><tr><td colspan="11" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
             </table>
+        </div>
+        <!-- 2026-11-29: 15:20 목록 고정 — 15:20 이후 화면 위 표는 15:20 확정 목록(모의 자동매수와 같은 목록)이고,
+             이후 회차(동시호가·애프터마켓 가격 반영)에서 새로 들어온/빠진 종목은 여기 따로 보여준다.
+             job/interest_stock_picks.py FREEZE_HHMM·load_display_picks 참고. -->
+        <div class="ms-sub-block" id="ms-after-close-block" style="display:none;">
+        <h3 class="section-title">정규장 마감 후 참고 <span class="ms-sub-tag">(매수 목록 아님)</span>
+            <span class="badge" id="ms-after-close-count">0건</span>
+        </h3>
+        <p class="ms-sub-rule" id="ms-after-close-rule"></p>
+        <div class="table-scroller">
+            <table class="table" id="table-after-close">
+                <thead>
+                <tr>
+                    <!-- 위 추천 표와 같은 칸·순서, '관리'만 없음(2026-11-29). 행은 msPickRowHtml(r, false) -->
+                    <th>종목명</th>
+                    <th class="ms-sortable" data-sort="score" title="등급 (★ 점수 5점 만점). 점수에 마우스를 올리면 충족/미충족 조건이 보입니다">추천 점수</th>
+                    <th class="right">현재가</th>
+                    <th class="right picks-past-price" style="display:none;"
+                        title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
+                    <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
+                    <th class="right ms-sortable" data-sort="trading_value_change_pct">거래대금 증가율</th>
+                    <th class="right ms-sortable" data-sort="foreign_net">외국인 순매수</th>
+                    <th class="right ms-sortable" data-sort="institution_net">기관 순매수</th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th>뉴스</th>
+                </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
         </div>
         <!-- 2026-11-14: 외국인 지분율 급증(5거래일 +2%p↑) — 유동성 유니버스 전체, 점수와 무관한 참고 목록.
              job/interest_stock_picks.py의 FOREIGN_SURGE_* 주석에 근거(4개월 표본, 아직 점수엔 미반영). -->
@@ -2569,6 +2601,29 @@
         msSetSubRows('table-first-jump', rows);
     }
 
+    // 2026-11-29: 15:20 확정 목록 이후 회차에서 새로 들어온 종목 / 15:20 목록에서 빠진 종목(매수 목록 아님).
+    function renderAfterClose(data) {
+        const block = document.getElementById('ms-after-close-block');
+        const tbody = document.querySelector('#table-after-close tbody');
+        const ac = data.after_close;
+        if (!block || !tbody) return;
+        if (!data.fixed || !ac) { block.style.display = 'none'; return; }
+        block.style.display = '';
+        const rows = ac.new_picks || [];
+        const dropped = ac.dropped || [];
+        document.getElementById('ms-after-close-count').textContent = `${rows.length}건`;
+        const at = ac.generated_at ? new Date(ac.generated_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '-';
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+        document.getElementById('ms-after-close-rule').innerHTML =
+            `${at} 회차 기준. 15:30 이후 동시호가·애프터마켓 가격이 반영된 결과라 백테스트(15:20 신호 → 당일 종가 매수)와 맞지 않아 매수 목록에 넣지 않습니다.`
+            + (dropped.length ? `<br>15:20 목록에서 빠진 종목: ${dropped.map(d => esc(d.stock_name || d.stock_code)).join(', ')}` : '');
+        if (!rows.length) {
+            tbody.innerHTML = msEmptyRowHtml('#table-after-close', '15:20 이후 새로 들어온 종목이 없어요');
+            return;
+        }
+        msSetSubRows('table-after-close', rows);
+    }
+
     // 2026-11-29: 참고 표(외국인 지분율 급증·첫 급등)는 추천 점수 2.0(5점 만점) 미만을 화면에서 뺀다
     // (외국인 급증 처음 1.0 → 같은 날 2.0, 첫 급등도 같은 기준) — v2 points(0~10) 4 미만. 점수가 없으면(구버전) 그대로 둔다.
     // ⚠️ 외국인 급증은 서버가 지분율 변화 상위 FOREIGN_SURGE_LIST_N(20)개만 저장하므로, 뺀 만큼 20개보다 적게 보일 수 있다.
@@ -2592,7 +2647,7 @@
         msSetSubRows('table-foreign-surge', rows);
     }
 
-    // ── 참고 표 헤더 정렬(2026-11-29) — 첫 급등·외국인 지분율 급증.
+    // ── 참고 표 헤더 정렬(2026-11-29) — 첫 급등·외국인 지분율 급증·정규장 마감 후 참고.
     // 추천 표(msPicksSort)와 같은 규칙: 같은 헤더를 다시 누르면 방향 반전, 다른 헤더면 내림차순부터.
     // 정렬 상태는 표마다 따로 두고, 날짜를 바꿔 다시 불러와도 유지한다. 값이 없으면 내림차순에서 맨 뒤.
     const MS_SUB_SORT_GETTERS = {
@@ -2610,6 +2665,7 @@
     const MS_SUB_ROW_HTML = {
         'table-first-jump': r => msFirstJumpRowHtml(r),
         'table-foreign-surge': r => msForeignSurgeRowHtml(r),
+        'table-after-close': r => msPickRowHtml(r, false),
     };
 
     function msSetSubRows(tableId, rows) {
@@ -2704,7 +2760,7 @@
         lastInterestPicks = picks;   // "'적극매수' 전체 자동매수 예약" 버튼 + 헤더 정렬이 참조하는 원본(정렬 전) 목록
 
         // "검색 결과" 헤더의 건수 배지 — 관심종목/예측종목 등 다른 탭이 마지막으로 남겨둔
-        // 값이 그대로 보이던 문제(2026-09-08) — 이 탭은 항상 top 10이라 픽 개수로 갱신한다.
+        // 값이 그대로 보이던 문제(2026-09-08) — 이 탭은 항상 top N(2026-11-29부터 8)이라 픽 개수로 갱신한다.
         if (countEl) countEl.textContent = `${picks.length}건`;
 
         // requestedDate(yyyymmdd)가 오늘이 아니면 "그 날짜 기준"임을 밝혀서, 최신 결과로
@@ -2725,17 +2781,27 @@
             const dateLabel = isPastDate
                 ? `${requestedDate.slice(0, 4)}-${requestedDate.slice(4, 6)}-${requestedDate.slice(6, 8)} `
                 : '';
-            statusEl.textContent = data.generated_at
-                ? `${dateLabel}생성 시각: ${new Date(data.generated_at).toLocaleString('ko-KR')} (평일 09:30~20:30, 5분마다 자동 갱신)`
-                : (isPastDate ? `${dateLabel}에 생성된 추천이 없어요` : '아직 생성된 추천이 없어요 (평일 09:30~20:30, 5분마다 자동 생성됩니다)');
+            // 2026-11-29: 15:20 이후엔 서버가 15:20 회차를 확정 목록으로 준다(data.fixed, load_display_picks).
+            const fixedHm = data.fixed_hhmm ? `${data.fixed_hhmm.slice(0, 2)}:${data.fixed_hhmm.slice(2)}` : '';
+            if (!data.generated_at) {
+                statusEl.textContent = isPastDate ? `${dateLabel}에 생성된 추천이 없어요`
+                                                  : '아직 생성된 추천이 없어요 (평일 09:30부터 5분마다 자동 생성됩니다)';
+            } else if (data.fixed) {
+                statusEl.textContent = `${dateLabel}${fixedHm} 확정 목록 (모의 자동매수와 같은 목록) · 정규장 마감 후 변경은 아래 '정규장 마감 후 참고'`;
+            } else {
+                statusEl.textContent = `${dateLabel}생성 시각: ${new Date(data.generated_at).toLocaleString('ko-KR')} `
+                    + '(평일 09:30부터 5분마다 갱신, 15:20 목록으로 확정)';
+            }
         }
         if (discEl) discEl.textContent = data.disclaimer || '';
 
         renderInterestPicksRows(msSortPicks(picks));
+        renderAfterClose(data);
         renderFirstJump(data);
         renderForeignSurge(data);
         renderForeignBasis(data);
-        if (isPastDate) loadPicksLivePrices([...picks, ...(msFirstJumpRows(data) || []), ...(msForeignSurgeRows(data) || [])]);
+        if (isPastDate) loadPicksLivePrices([...picks, ...((data.after_close || {}).new_picks || []),
+                                             ...(msFirstJumpRows(data) || []), ...(msForeignSurgeRows(data) || [])]);
     }
 
     let msPicksShowLive = false;                 // 과거 날짜 조회 중이면 true — 가격/현재가 컬럼을 나눠 보여준다
@@ -2826,7 +2892,17 @@
             return;
         }
 
-        tbody.innerHTML = picks.map(p => {
+        tbody.innerHTML = picks.map(p => msPickRowHtml(p, true)).join('');
+        // 즐겨찾기/자동매수 버튼 바인딩 + 현재 상태 반영(다른 탭의 카드와 동일한 방식, stock_card.js)
+        initFavoriteButtons();
+        initReserveButtons();
+        applyStockFlagState();
+        syncStockFlagsFromServer();
+        renderInterestPicksSortIndicators();
+    }
+
+    // 추천 표 한 행. withManage=false면 '관리'(즐겨찾기/자동매수) 칸을 뺀다 — '정규장 마감 후 참고' 표가 같은 칸을 쓴다(2026-11-29).
+    function msPickRowHtml(p, withManage) {
             // 2026-09-08: 토스 뉴스 원문(매체) URL이 없어(title/source/created_at/id만 옴)
             // "토스 자체 리더 페이지(tossinvest.com/news/{id})"로 보내봤는데 실제로는
             // 404였다(직접 fetch로 확인 — 리다이렉트만 있고 실제 문서는 없음). 원문에
@@ -2852,14 +2928,14 @@
             return `
         <tr>
           <td>${msStockNameCellHtml(p.stock_name, p.stock_code, p.logo_url, p.audit_info)}</td>
-          <td>
+          ${withManage ? `<td>
             <div class="fav-toggle">
               <button class="fav-btn" data-stock-code="${p.stock_code ?? ''}" data-favorited="false" data-shape="star"
                       aria-pressed="false" aria-label="즐겨찾기 추가"></button>
               <button class="reserve-btn" data-stock-code="${p.stock_code ?? ''}" data-reserved="false"
                       aria-pressed="false" aria-label="자동매수 대상 추가"></button>
             </div>
-          </td>
+          </td>` : ''}
           <td class="${labelClass}">${msLabelCellHtml(p)}</td>
           ${msPicksPriceCellsHtml(p)}
           <td class="right ${msPnlClass(p.today_price_change_pct)}">${msFmtPct((p.today_price_change_pct || 0) / 100)}</td>
@@ -2870,13 +2946,6 @@
           <td class="right">${msForeignHoldHtml(p)}</td>
           <td>${newsHtml}</td>
         </tr>`;
-        }).join('');
-        // 즐겨찾기/자동매수 버튼 바인딩 + 현재 상태 반영(다른 탭의 카드와 동일한 방식, stock_card.js)
-        initFavoriteButtons();
-        initReserveButtons();
-        applyStockFlagState();
-        syncStockFlagsFromServer();
-        renderInterestPicksSortIndicators();
     }
 
     // 추천종목 표를 화면에 보이는 그대로(정렬·가격/현재가 컬럼 포함) 엑셀로 내려받는다.

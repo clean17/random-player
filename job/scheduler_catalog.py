@@ -128,7 +128,7 @@ JOB_INFO: Dict[str, Dict] = {
         group='관심·추천', title='추천종목 v2 생성',
         script=RP + r'\job\interest_stock_picks.py',
         what='전 종목 스냅샷으로 10개 조건 점수를 매겨 6점(★3.0)↑ 상위 8개를 고르고, 외국인·기관 수급과 뉴스를 붙인다. '
-             '스냅샷이 60분보다 오래되면 만들지 않는다.',
+             '스냅샷이 60분보다 오래되면 만들지 않는다. 화면은 15:20 회차를 그날 확정 목록으로 보여준다.',
         reads=[_SNAP, AS + r'\data\investor_flow.pkl', '키움 ka10059 (최대 10종목)', '토스 뉴스'],
         writes=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json']),
     'recalibrate_v1_filters': dict(

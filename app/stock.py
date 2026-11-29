@@ -341,13 +341,19 @@ def get_interest_stock_picks_data():
     date(YYYYMMDD 또는 YYYY-MM-DD, GET 쿼리스트링 또는 POST JSON body): 비우면 지금까지의
     최신 결과(latest.json), 넘기면 그 날짜에 생성된 것 중 마지막 결과를 반환한다
     (2026-09-21 날짜 검색 추가 — load_picks_for_date 참고)."""
-    from job.interest_stock_picks import load_latest_picks, load_picks_for_date  # 순환 import 방지를 위해 함수 안에서 지연 import
+    # 2026-11-29: 그날 15:20 이후엔 15:20 회차를 확정 목록으로, 이후 변경분은 after_close로(load_display_picks).
+    from job.interest_stock_picks import load_latest_picks, load_display_picks  # 순환 import 방지를 위해 함수 안에서 지연 import
     date_str = request.args.get('date')
     if not date_str and request.method == 'POST':
         date_str = (request.get_json(silent=True) or {}).get('date')
+    if not date_str:
+        today = datetime.now().strftime('%Y%m%d')
+        today_result = load_display_picks(today)
+        if today_result is not None:
+            return jsonify(today_result)
     if date_str:
         date_str = date_str.replace('-', '')
-        result = load_picks_for_date(date_str)
+        result = load_display_picks(date_str)
         if result is None:
             return jsonify({"generated_at": None, "picks": [], "disclaimer": None, "date": date_str})
         return jsonify(result)

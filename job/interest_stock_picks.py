@@ -141,6 +141,12 @@ MAX_N = 8             # 최종 노출 상한
 #   (전체 +1.12, t 3.39), 세 기간 모두 8개가 낫다. 순위별로 9~10위가 +0.09%p로 가장 약했다(1~3위 +1.00, 4~8위 +0.9~1.3).
 #   하루 평균 9.1 → 7.4종목. 모의 fire도 상위 전체를 사므로 매수 종목 수가 같이 준다(현금 소진 완화).
 
+# 2026-11-29 '15:20 목록 고정'(사용자 결정): 추천은 20:30까지 5분마다 계속 만들지만(사후 검증용 후보 로그),
+# 15:30 이후 회차는 동시호가·애프터마켓 가격이 반영돼 15:21에 실제로 산 목록과 달라진다(예: 183300은 11/19 16:35부터
+# 9점으로 들어왔는데 15:20엔 후보도 아니었다). 백테스트 가정(15:20 신호 → 당일 종가 매수)과 맞는 건 15:20 목록이라,
+# 화면은 그날 15:20 이후엔 이 회차 결과를 '확정 목록'으로 보여주고 이후 변경분은 '정규장 마감 후 참고'로 따로 보여준다
+# (load_display_picks). fire(15:21)는 원래 15:20 파일을 사므로 동작 변화 없음.
+FREEZE_HHMM = '1520'
 CANDIDATE_LOG_N = 60  # 사후 검증용으로 남길 후보 수(게이트 통과자 점수순)
 STRONG_POINTS = 8     # 적극매수 경계(8~9점 초과 +1.0~+1.4%p, 하락확률 0.88~0.91배)
 BUY_POINTS = 6        # 매수 경계
@@ -474,11 +480,11 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
 def log_config():
     """서버 시작 시 실제 적용 값을 한 줄로 남긴다(재시작 후 새 값 반영 확인용)."""
     _log.info('[config] interest_stock_picks v2: 스케줄 %s [%s], 등락 %.0f~%.0f%%, 폭발 %.0f배 미만, 유니버스 종가 %d↑ 20일거래대금 %.0f억↑, '
-              '점수 %d점↑ 상위 %d, 적극매수 %d점↑/매수 %d점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d), '
+              '점수 %d점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %d점↑/매수 %d점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d), '
               '첫 급등=+%.0f~%.0f%%/직전%d일 8%%↑없음/60일이격 하위%.0f%%/종가위치 %.1f↑, 조건=%s',
               SCHEDULE_DESC, ' '.join('%sh:%sm' % (h, m) for _, h, m in SCHEDULE_CRONS),
               CHG_MIN, CHG_MAX, EXPLODE_X, UNIVERSE_MIN_CLOSE, UNIVERSE_MIN_AMT20 / 1e8,
-              MIN_POINTS, MAX_N, STRONG_POINTS, BUY_POINTS,
+              MIN_POINTS, MAX_N, FREEZE_HHMM[:2], FREEZE_HHMM[2:], STRONG_POINTS, BUY_POINTS,
               FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP, FOREIGN_SURGE_LIST_N,
               FIRST_JUMP_CHG_MIN, FIRST_JUMP_CHG_MAX, FIRST_JUMP_QUIET_DAYS, FIRST_JUMP_MA60_PCT * 100, FIRST_JUMP_CLV_MIN,
               ','.join('%s[%.2f-%.2f]' % (f, lo, hi) for f, lo, hi, _ in CONDITIONS))
@@ -558,6 +564,60 @@ def list_picks_dates() -> List[str]:
         for dd in days:
             _scan(os.path.join(month_dir, dd))
     return sorted(dates)
+
+
+def _hhmm_of(path: str) -> str:
+    return os.path.basename(path)[-9:-5]   # picks_YYYYMMDD_HHMM.json
+
+
+def _read_json(path: str) -> Optional[Dict]:
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception as e:
+        _log.error('관심종목 추천 로드 실패(%s): %s', path, e)
+        return None
+
+
+def load_display_picks(date_str: str) -> Optional[Dict]:
+    """화면용: 그날 FREEZE_HHMM(15:20) 이후 회차가 있으면 15:20 결과를 '확정 목록'으로, 마지막 회차와 달라진 점을
+    after_close로 붙여 반환한다(2026-11-29, FREEZE_HHMM 주석). 아직 15:20 전이면(또는 15:20 이후 회차가 없으면)
+    마지막 회차를 그대로(fixed=False). 15:20 회차가 빠진 날은 15:20 이전 마지막 회차를 확정으로 쓴다."""
+    if not date_str or not re.fullmatch(r'\d{8}', date_str):
+        return None
+    files = list_picks_files(date_str)
+    if not files:
+        return None
+    latest_path = files[-1]
+    if _hhmm_of(latest_path) <= FREEZE_HHMM:
+        data = _read_json(latest_path)
+        if data is not None:
+            data['fixed'] = False
+        return data
+    before = [f for f in files if _hhmm_of(f) <= FREEZE_HHMM]
+    if not before:                       # 15:20 전 회차가 하나도 없는 날(장애 등) — 마지막 회차를 그대로
+        data = _read_json(latest_path)
+        if data is not None:
+            data['fixed'] = False
+        return data
+    main = _read_json(before[-1])
+    latest = _read_json(latest_path)
+    if main is None:
+        return latest
+    main['fixed'] = True
+    main['fixed_hhmm'] = _hhmm_of(before[-1])
+    if latest is not None:
+        main_codes = [p.get('stock_code') for p in main.get('picks') or []]
+        latest_picks = latest.get('picks') or []
+        latest_codes = [p.get('stock_code') for p in latest_picks]
+        main['after_close'] = {
+            'generated_at': latest.get('generated_at'),
+            'snapshot_at': latest.get('snapshot_at'),
+            'new_picks': [p for p in latest_picks if p.get('stock_code') not in main_codes],
+            'dropped': [{'stock_code': p.get('stock_code'), 'stock_name': p.get('stock_name')}
+                        for p in main.get('picks') or [] if p.get('stock_code') not in latest_codes],
+        }
+    return main
 
 
 def load_picks_for_date(date_str: str) -> Optional[Dict]:
