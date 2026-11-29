@@ -565,6 +565,25 @@ def fetch_held_stock_data_priority():
                      cwd=r"C:\my-project\AutoSales.py")
 
 
+# 국장 공식 등락률·정규장 OHLCV 자동 갱신 (2026-11-29). 자세한 건 job/backfill_kr_official_close.py docstring(분봉 방식).
+# pkl 일봉은 9/14부터 09:00~20:00 통합값이라, 키움 30분봉으로 그날 정규장(09:00~15:59) 값과 기준가를 구해
+# pkl '등락률'·'정규장X비율'을 쓴다. 20:40 = 애프터마켓(~20:00) 봉이 다 나오고, 2_finding(마지막 20:15 시작)이
+# 그날 행의 등락률을 20:25쯤까지 다시 쓴 뒤.
+KR_OFFICIAL_CLOSE_SCRIPT = r"C:\my-project\random-player\job\backfill_kr_official_close.py"
+
+
+def update_kr_regular_session():
+    from auto_trading.kiwoom_api import is_krx_business_day
+    import datetime as _dt
+    if not is_krx_business_day():
+        return
+    today = _dt.date.today().isoformat()
+    venv_python = r"C:\my-project\random-player\venv\Scripts\python.exe"
+    _run_subprocess([venv_python, "-u", "-X", "utf8", KR_OFFICIAL_CLOSE_SCRIPT,
+                     "--minute-fetch", "--today", "--minute-apply", "--since", today],
+                    cwd=r"C:\my-project\random-player")
+
+
 # 미장 pkl 주 1회 전체 갱신(1500일). 국장 update_stock_data_daily에 대응하는 미국판 —
 # 지금까지 미장엔 전체 갱신이 없어 최근 5일 병합만 반복됐고, 그 결과 가격 오염이
 # 미장 65% vs 국장 1.9%로 벌어졌다(2026-09-09 점검).

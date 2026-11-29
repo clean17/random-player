@@ -7,16 +7,16 @@ from concurrent.futures import ThreadPoolExecutor
 from apscheduler.executors.pool import ThreadPoolExecutor, ProcessPoolExecutor
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from job.batch_process import predict_stock_graph, find_stocks, find_stocks_advanced, find_low_stocks, \
+from job.batch_process import predict_stock_graph, find_stocks, find_low_stocks, \
     update_interest_stocks, \
     renew_kiwoom_token_job, renew_kiwoom_mock_token_job, run_crawl_ai_image, update_stocks_daily, run_crawl_ig_image, \
     update_stock_data_daily, update_stock_data_us_weekly, \
     update_summary_stock_graph_daily, find_low_stocks_us, generate_fullchain_pem_daily, fetch_stock_data, \
-    fetch_held_stock_data_priority, \
+    fetch_held_stock_data_priority, update_kr_regular_session, \
     find_low_stocks_v2, run_kiwoom_trailing_stop, log_kiwoom_account_summary, run_kiwoom_fire_buy, \
     reconcile_kiwoom_fills, reconcile_kiwoom_fills_final, \
     run_v8_screen, run_v8_buy, run_v8_exit, run_v8_eod, fetch_us_stock_data, \
-    predict_kr_stocks_lgbm, predict_us_stocks_lgbm, recalibrate_v2_filters, recalibrate_v1_filters, \
+    predict_kr_stocks_lgbm, predict_us_stocks_lgbm, recalibrate_v1_filters, \
     refresh_kr_lgbm_gallery, refresh_us_lgbm_gallery, collect_investor_flow, refresh_krx_holidays_job, \
     clear_reserved_stocks_daily
 from job.buy_lotto import async_buy_lotto
@@ -655,6 +655,18 @@ def create_scheduler():
         replace_existing=True,
     )
 
+    # 2-3-0-1) 국장 공식 등락률·정규장 OHLCV (2026-11-29). pkl 일봉은 9/14부터 09:00~20:00 통합값(종가 = 20:00가)이라
+    # 키움 30분봉으로 그날 정규장 값과 기준가를 구해 pkl '등락률'·'정규장X비율'을 쓴다. 20:40 = 애프터마켓 봉이 다 나오고
+    # 2_finding(마지막 20:15 시작, 20:25쯤 끝)이 그날 등락률을 다시 쓴 뒤(여유 15분). 휴장일은 함수 안에서 건너뜀.
+    # 자세한 건 job/backfill_kr_official_close.py docstring(분봉 방식).
+    scheduler.add_job(
+        update_kr_regular_session,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=40),
+        id="kr_regular_session_2040",
+        executor="io",
+        replace_existing=True,
+    )
+
     # 2-3-1) 미장 데이터 파일 (pkl) 갱신 - 하루 1회 13:00
     # [2026-10-01] 11:00 -> 13:00 (사용자 요청). 미장 LGBM 예측(14:30)보다 앞이라 순서는 유지된다.
     # [2026-09-09] 장중 매시간(12~21시) -> 하루 1회로 변경. 최근 5일치만 받아 병합하되,
@@ -786,47 +798,10 @@ def create_scheduler():
         replace_existing=True,
     )
 
-    # 3-0) 신호 재설계 병행검증(target='interest_v2') — find_stocks와 완전히 같은 빈도로,
-    # 분만 +4 오프셋(다른 쓰기/읽기 스케줄 어디에도 안 걸리는 자리). safe_replace_pickle에 걸린
-    # 상호배제 락 덕에 겹쳐도 데이터는 안전하지만, 굳이 겹쳐서 서로 대기시킬 필요는 없어 분리했다.
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute=4),
-        id="korea_open_0904_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute="24,44"),
-        id="0930_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour="10-19", minute="4,24,44"),
-        id="every_30min_1000_1530_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=19),
-        id="2000_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-
-    # 3-0-1) find_stocks_advanced(v2)의 상대강도 밴드·신고가근접 컷 분기별 재보정
-    # (2026-09-02). pkl 재분석이라 몇 분 걸리고 장중일 필요가 없어 분기 첫날 새벽에 돈다.
-    scheduler.add_job(
-        recalibrate_v2_filters,
-        trigger=CronTrigger(month="1,4,7,10", day=1, hour=3, minute=0),
-        id="quarterly_recalibrate_v2_filters",
-        executor="io",
-        replace_existing=True,
-    )
+    # 3-0) [2026-11-29 제거] find_stocks_advanced(2_finding_stocks_advanced.py, target='interest_v2')와
+    #      분기별 recalibrate_v2_filters. 결과를 쓰는 곳이 관심종목 탭 'V2' 선택뿐인데 사용자가 안 본다고 함.
+    #      자동매매(fire/v8)·추천종목 v2는 안 쓴다. 20분마다 10분 넘게 돌며 v1과 같은 pkl 오늘 캔들을 중복으로 썼다.
+    #      되살리려면 git 이력에서 이 자리의 add_job 5개를 복원.
 
     # 3-0-2) find_stocks_with_increased_volume(v1)의 변동성 필터(ATR14_norm/오늘 고저폭) 컷
     # 3-0-2) find_stocks_with_increased_volume(v1)의 변동성 필터(ATR14_norm/오늘 고저폭) 컷
