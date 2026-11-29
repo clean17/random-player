@@ -847,10 +847,11 @@
                     <th>관리</th>
                     <th class="ms-sortable" data-sort="label"
                         title="등급 (★ 점수 5점 만점). 점수에 마우스를 올리면 충족/미충족 조건이 보입니다">추천</th>
-                    <!-- 과거 날짜 조회 때만 보이는 '추천 당시 가격' 컬럼(2026-11-17 헤더명 '가격' -> '당시 가격') -->
-                    <th class="right" id="th-picks-price" style="display:none;"
-                        title="그 날짜에 추천이 마지막으로 생성될 때의 가격. 옆 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right">현재가</th>
+                    <!-- 과거 날짜 조회 때만 보이는 '추천 당시 가격' 컬럼(2026-11-17 헤더명 '가격' -> '당시 가격').
+                         2026-11-29 순서 변경: 현재가 → 당시 가격 → 등락률 -->
+                    <th class="right" id="th-picks-price" style="display:none;"
+                        title="그 날짜에 추천이 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
                     <th class="right ms-sortable" data-sort="current_trading_value"
                         title="오늘(과거 날짜면 그날 추천 생성 시점) 누적 거래대금">거래대금</th>
@@ -880,6 +881,9 @@
                     <th>종목명</th>
                     <th class="right">v2 점수(5점)</th>
                     <th class="right">현재가</th>
+                    <!-- 과거 날짜 조회 때만 보임(위 추천 표와 같은 규칙·순서, 2026-11-29) -->
+                    <th class="right picks-past-price" style="display:none;"
+                        title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right">등락률</th>
                     <th class="right">외국인 지분율<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                     <th class="right">5일 변화</th>
@@ -904,8 +908,11 @@
                 <thead>
                 <tr>
                     <th>종목명</th>
-                    <th class="right">등락률</th>
+                    <!-- 2026-11-29: 위 추천 표와 같은 순서(현재가 → 당시 가격 → 등락률). 당시 가격은 과거 날짜 조회 때만 -->
                     <th class="right">현재가</th>
+                    <th class="right picks-past-price" style="display:none;"
+                        title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
+                    <th class="right">등락률</th>
                     <th class="right">거래대금 증가율</th>
                     <th class="right">종가위치</th>
                     <th class="right">60일선 이격</th>
@@ -2469,8 +2476,8 @@
         tbody.innerHTML = rows.map(r => `
         <tr>
           <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null)}${r.in_picks ? ' <span class="ms-positive" title="위 추천 목록에도 있음">★</span>' : ''}</td>
+          ${msPicksPriceCellsHtml(r)}
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
-          <td class="right">${r.current_price != null ? msFmtWon(r.current_price) : '-'}</td>
           <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
           <td class="right">${r.clv != null ? Number(r.clv).toFixed(2) : '-'}</td>
           <td class="right">${r.ma60_gap != null ? (r.ma60_gap >= 0 ? '+' : '') + Number(r.ma60_gap).toFixed(1) + '%' : '-'}</td>
@@ -2492,7 +2499,7 @@
         <tr>
           <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null)}${r.in_picks ? ' <span class="ms-positive" title="위 추천 목록에도 있음">★</span>' : ''}</td>
           <td class="right">${msScore5(r.points)}</td>
-          <td class="right">${r.current_price != null ? msFmtWon(r.current_price) : '-'}</td>
+          ${msPicksPriceCellsHtml(r)}
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
           <td class="right">${r.foreign_hold_ratio != null ? Number(r.foreign_hold_ratio).toFixed(1) + '%' : '-'}</td>
           <td class="right ms-positive" style="font-weight:700;">+${Number(r.foreign_hold_chg5).toFixed(2)}%p</td>
@@ -2537,6 +2544,9 @@
         msPicksLivePrice.clear();   // 다시 불러올 때마다 실제 현재가를 새로 조회
         const pricePickTh = document.getElementById('th-picks-price');
         if (pricePickTh) pricePickTh.style.display = isPastDate ? '' : 'none';
+        // 아래 참고 표(외국인 지분율 급증·첫 급등)도 같은 규칙(2026-11-29)
+        document.querySelectorAll('#tab-picks th.picks-past-price')
+            .forEach(th => { th.style.display = isPastDate ? '' : 'none'; });
 
         if (statusEl) {
             const dateLabel = isPastDate
@@ -2552,7 +2562,7 @@
         renderFirstJump(data);
         renderForeignSurge(data);
         renderForeignBasis(data);
-        if (isPastDate) loadPicksLivePrices(picks);
+        if (isPastDate) loadPicksLivePrices([...picks, ...(data.first_jump || []), ...(data.foreign_surge || [])]);
     }
 
     let msPicksShowLive = false;                 // 과거 날짜 조회 중이면 true — 가격/현재가 컬럼을 나눠 보여준다
@@ -2570,10 +2580,19 @@
         return `<span class="${msPnlClass(pct)}">${msFmtWon(live)}(${pctText})</span>`;
     }
 
-    async function loadPicksLivePrices(picks) {
+    // 가격 칸: 오늘이면 [현재가], 과거 날짜면 [실제 현재가(당시 대비 %)][당시 가격] — 추천 표·참고 표 공용(2026-11-29)
+    function msPicksPriceCellsHtml(r) {
+        const priceTd = `<td class="right">${r.current_price != null ? msFmtWon(r.current_price) : '-'}</td>`;
+        if (!msPicksShowLive) return priceTd;
+        return `<td class="right picks-live" data-stock-code="${r.stock_code ?? ''}" data-base="${r.current_price ?? ''}">${msPicksLiveCellHtml(r)}</td>
+          ${priceTd}`;
+    }
+
+    // rows: 추천 + 참고 표(첫 급등·외국인 급증) 종목 — 실제 현재가를 한 번에 조회한다
+    async function loadPicksLivePrices(rows) {
         const token = ++msPicksLiveToken;
         // 2026-10-05: 종목당 1회씩 순서대로 부르던 것을 키움 ka10095(다종목 조회) 1회로 바꿨다.
-        const codes = picks.map(p => p.stock_code).filter(c => c && !msPicksLivePrice.has(c));
+        const codes = [...new Set(rows.map(p => p.stock_code).filter(c => c && !msPicksLivePrice.has(c)))];
         if (!codes.length) return;
         let prices = {};
         try {
@@ -2584,16 +2603,19 @@
             // 실패하면 '조회 중...'이 영원히 남지 않게 아래에서 '-'로 채운다
         }
         if (token !== msPicksLiveToken) return;   // 그 사이 다른 날짜를 골랐으면 버린다
-        for (const p of picks) {
-            if (!p.stock_code) continue;
-            const cell = document.querySelector(`#table-picks td.picks-live[data-stock-code="${p.stock_code}"]`);
-            if (prices[p.stock_code]) {
-                msPicksLivePrice.set(p.stock_code, Number(prices[p.stock_code]));
-                if (cell) cell.innerHTML = msPicksLiveCellHtml(p);
-            } else if (cell) {
-                cell.textContent = '-';
-            }
+        for (const code of codes) {
+            if (prices[code]) msPicksLivePrice.set(code, Number(prices[code]));
         }
+        // 칸마다 자기 행의 당시 가격(data-base)을 들고 있다 — 세 표를 한 번에 채운다.
+        // 실패한 종목은 '조회 중...'이 영원히 남지 않게 '-'로 채운다
+        const wanted = new Set(codes);
+        document.querySelectorAll('#tab-picks td.picks-live').forEach(cell => {
+            const code = cell.dataset.stockCode;
+            if (!wanted.has(code)) return;
+            cell.innerHTML = msPicksLivePrice.has(code)
+                ? msPicksLiveCellHtml({stock_code: code, current_price: cell.dataset.base})
+                : '-';
+        });
     }
 
     // 점수 표시는 5점 만점 소수 1자리(2026-11-16 사용자 요청). v2 points(0~10) → points/2.
@@ -2663,10 +2685,7 @@
             </div>
           </td>
           <td class="${labelClass}">${msLabelCellHtml(p)}</td>
-          ${msPicksShowLive
-            ? `<td class="right">${p.current_price != null ? msFmtWon(p.current_price) : '-'}</td>
-          <td class="right picks-live" data-stock-code="${p.stock_code ?? ''}">${msPicksLiveCellHtml(p)}</td>`
-            : `<td class="right">${p.current_price != null ? msFmtWon(p.current_price) : '-'}</td>`}
+          ${msPicksPriceCellsHtml(p)}
           <td class="right ${msPnlClass(p.today_price_change_pct)}">${msFmtPct((p.today_price_change_pct || 0) / 100)}</td>
           <td class="right">${msFmtAmount1(p.current_trading_value)}</td>
           <td class="right">${msFmtPct((p.trading_value_change_pct || 0) / 100, 0)}</td>

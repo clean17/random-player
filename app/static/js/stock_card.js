@@ -848,6 +848,17 @@ setTimeout(()=>{
         });
 
         document.addEventListener('keydown', function(event) {
+            // 추천종목 탭(2026-11-29): ← → = 달력 옆 ◀ ▶(데이터 있는 이전/다음 날짜). 캐러셀이 없는 탭이다.
+            // 입력칸(달력·검색 등)에서 누른 방향키는 그 칸의 원래 동작(커서·날짜 자리 이동)을 살린다.
+            if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && getActiveTabTarget() === '#tab-picks') {
+                const tag = event.target && event.target.tagName;
+                if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                event.preventDefault();   // #tabSelect 에 포커스가 있어도 탭이 바뀌지 않게
+                const btn = document.getElementById(event.key === 'ArrowLeft' ? 'picksDatePrev' : 'picksDateNext');
+                if (btn && !btn.disabled) btn.click();
+                return;
+            }
             switch (event.key) {
                 case 'ArrowLeft':
                     // preventDefault 없으면 포커스가 #tabSelect(드롭다운) 등 폼 요소에 있을 때
