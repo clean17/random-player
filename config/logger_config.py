@@ -40,6 +40,7 @@ NO_LOGS_URLS = ["/static/", "/service-worker.js", "/favicon.ico",
                 "/delete-images",
                 "/image/move-image",
                 "/image/stock-graphs/interest", "/image/stock-graphs/kospil",
+                "/image/motion-flags",
 
                 # [stock]
                 "/stocks/progress", "/stocks/info", "/stocks/quotes", "/stocks/overview", "/stocks/amount", "/stocks/company",
@@ -54,6 +55,7 @@ NO_LOGS_URLS = ["/static/", "/service-worker.js", "/favicon.ico",
                 "/stocks/viewed",
                 "/stocks/reserved",
                 "/stocks/favorite",
+                "/stocks/interest/data/picks",
 
                 # [scrap]
                 "/func/scrap-posts",
