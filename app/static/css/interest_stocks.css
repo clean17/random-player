@@ -414,12 +414,46 @@ body.page-stocks .tab-bar input[type="date"].date {
     box-sizing: border-box;
 }
 
+/* 추천종목 탭 달력 옆 ◀ ▶ (데이터 있는 이전/다음 날짜, 2026-11-29) — 크기·모서리를 달력
+   (style.css body.page-stocks input.date: min-height 38px, radius 12px, 그림자 없음)과 똑같이 맞춘다 */
+body.page-stocks .tab-bar .picks-date-nav {
+    align-items: center;
+    gap: 6px;
+}
+body.page-stocks .tab-bar .picks-date-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 38px;
+    height: 38px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--app-border, #d1d5db);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--app-text, #111827);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+body.page-stocks .tab-bar .picks-date-btn:hover:not(:disabled) {
+    border-color: #9ca3af;
+    background: #fafafa;
+}
+body.page-stocks .tab-bar .picks-date-btn:disabled {
+    opacity: .35;
+    cursor: default;
+}
+
 @media (max-width: 640px) {
     body.page-stocks .tab-bar {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
     }
+    /* 모바일 달력은 height 40px(아래 input.date 규칙) — 버튼도 같이 */
+    body.page-stocks .tab-bar .picks-date-btn { width: 40px; height: 40px; }
 
     body.page-stocks .tab-bar .tab-btn {
         flex: 0 0 auto;

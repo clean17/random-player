@@ -515,6 +515,38 @@ def list_picks_files(date_str: str) -> List[str]:
     return []
 
 
+def list_picks_dates() -> List[str]:
+    """추천 파일이 하나라도 있는 날짜(YYYYMMDD) 목록, 오름차순. 화면 달력 옆 ◀ ▶(데이터 있는
+    이전/다음 날짜로 이동, 2026-11-29)용 — <YYMM>/<DD>/ 새 구조와 예전 평면 구조를 모두 본다."""
+    pat = re.compile(r'^picks_(\d{8})_\d{4}\.json$')
+    dates = set()
+
+    def _scan(d):
+        try:
+            names = os.listdir(d)
+        except OSError:
+            return
+        for name in names:
+            m = pat.match(name)
+            if m:
+                dates.add(m.group(1))
+
+    _scan(_OUT_DIR)
+    try:
+        months = [m for m in os.listdir(_OUT_DIR) if re.fullmatch(r'\d{4}', m)]
+    except OSError:
+        months = []
+    for yymm in months:
+        month_dir = os.path.join(_OUT_DIR, yymm)
+        try:
+            days = [d for d in os.listdir(month_dir) if re.fullmatch(r'\d{2}', d)]
+        except OSError:
+            continue
+        for dd in days:
+            _scan(os.path.join(month_dir, dd))
+    return sorted(dates)
+
+
 def load_picks_for_date(date_str: str) -> Optional[Dict]:
     """특정 날짜(YYYYMMDD)에 생성된 추천 중 가장 마지막(최신) 결과를 반환한다.
 

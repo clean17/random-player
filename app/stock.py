@@ -344,6 +344,15 @@ def get_interest_stock_picks_data():
         return jsonify({"generated_at": None, "picks": [], "disclaimer": None})
     return jsonify(result)
 
+@stock.route("/interest/data/picks/dates", methods=["GET"])
+@login_required
+def get_interest_stock_picks_dates():
+    """추천 결과 파일이 있는 날짜(YYYYMMDD) 목록, 오름차순 — 달력 옆 ◀ ▶ 버튼이 데이터 있는
+    이전/다음 영업일로 건너뛰는 데 쓴다(2026-11-29)."""
+    from job.interest_stock_picks import list_picks_dates  # 순환 import 방지를 위해 함수 안에서 지연 import
+    return jsonify(list_picks_dates())
+
+
 _LOGO_HOST = "static.toss.im"
 _LOGO_PX = 28        # 엑셀 셀에 들어갈 로고 한 변(px)
 _LOGO_ROW_PT = 36    # 로고가 들어가는 행 높이(pt) — 2줄짜리 종목명 칸도 이 높이에 맞는다
