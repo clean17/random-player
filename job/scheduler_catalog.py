@@ -117,6 +117,13 @@ JOB_INFO: Dict[str, Dict] = {
         what='5일선이 20일선 아래이고 최근 -3%가 있었는데 오늘 4%↑ 오른 종목 등 저점 반등 후보를 찾아 등록한다.',
         reads=[_PKL],
         writes=[_DB_INTEREST + " (저점매수)", r'F:\5below20\*.webp']),
+    'find_low_stocks_v3': dict(
+        group='관심·추천', title='저점매수 탐색 (룰 V3, 종가매수)',
+        script=AS + r'\job\4_find_low_point_v3.py',
+        what='15:20 1회. 최근 60거래일 +60% 이상 오른 종목이 최근 5거래일 -20% 이상 급락한 날을 종가매수 후보로 등록한다 '
+             '(10거래일 뒤 시가 +15% 목표, 백테스트 적중률 약 21%). 이탈 판정 대상 아님.',
+        reads=[_PKL],
+        writes=[_DB_INTEREST + " (low_v3)", r'F:\5below20\*.webp']),
     'update_summary_stock_graph_daily': dict(
         group='관심·추천', title='관심·저점 차트 다시 그리기',
         script=AS + r'\job\5_generate_interest_stocks_graph.py',

@@ -13,7 +13,7 @@ from job.batch_process import predict_stock_graph, find_stocks, find_low_stocks,
     update_stock_data_daily, update_stock_data_us_weekly, \
     update_summary_stock_graph_daily, find_low_stocks_us, generate_fullchain_pem_daily, fetch_stock_data, \
     fetch_held_stock_data_priority, update_kr_regular_session, \
-    find_low_stocks_v2, run_kiwoom_trailing_stop, log_kiwoom_account_summary, run_kiwoom_fire_buy, \
+    find_low_stocks_v2, find_low_stocks_v3, run_kiwoom_trailing_stop, log_kiwoom_account_summary, run_kiwoom_fire_buy, \
     reconcile_kiwoom_fills, reconcile_kiwoom_fills_final, \
     run_v8_screen, run_v8_buy, run_v8_exit, run_v8_eod, fetch_us_stock_data, \
     predict_kr_stocks_lgbm, predict_us_stocks_lgbm, recalibrate_v1_filters, \
@@ -852,10 +852,21 @@ def create_scheduler():
     #     executor="io",
     #     replace_existing=True,
     # )
+    # 2026-11-29 v2 중단(사용자 결정): 'D10 종가매수 → 10거래일 뒤 시가 +15%' 기준 적중률이 9.8/12.4/12.8%로
+    # 기본 비율(7~11%)과 거의 차이가 없다(v3 21%). 근거: AutoSales low/d10_eval_rules.py, job/4_find_low_point_v3.py docstring.
+    # scheduler.add_job(
+    #     find_low_stocks_v2,
+    #     trigger=CronTrigger(day_of_week="mon-fri", hour="10-19", minute="6-59/10"),
+    #     id="hourly_1505_find_low_stocks_v2",
+    #     executor="io",
+    #     replace_existing=True,
+    # )
+    # 4-1) 저점매수 v3 (2026-11-29) — 종가매수용 1회 판정. pkl 갱신(15:10 시작, ~15:19 완료) 직후,
+    #      종가 동시호가(15:20~15:30) 안에 주문할 수 있게 15:20. 룰·근거: AutoSales job/4_find_low_point_v3.py
     scheduler.add_job(
-        find_low_stocks_v2,
-        trigger=CronTrigger(day_of_week="mon-fri", hour="10-19", minute="6-59/10"),
-        id="hourly_1505_find_low_stocks_v2",
+        find_low_stocks_v3,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=20),
+        id="daily_1520_find_low_stocks_v3",
         executor="io",
         replace_existing=True,
     )

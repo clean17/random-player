@@ -667,7 +667,8 @@
         <select id="ruleFilter" class="rule-filter" style="display:none">
             <option value="">전체</option>
 <!--            <option value="low_v1">룰 V1</option>-->
-            <option value="low_v2" selected>룰 V2</option>
+<!--            <option value="low_v2">룰 V2</option>  2026-11-29 v2 스케줄 중단 -->
+            <option value="low_v3" selected>룰 V3 (종가매수)</option>
         </select>
         <!-- 2026-11-29: 관심종목 V1/V2 선택 제거 — V2(target='interest_v2', 2_finding_stocks_advanced)는 스케줄에서 빠졌고
              사용자가 안 봄. 관심종목 탭은 항상 V1(target='interest')만 조회한다. -->
@@ -1288,7 +1289,7 @@
 
     function updateTabExtras(tabId) {
         ruleFilterEl.style.display = (tabId === 'tab-low') ? '' : 'none';
-        if (tabId === 'tab-low') ruleFilterEl.value = ruleFilterEl.value || 'low_v2';
+        if (tabId === 'tab-low') ruleFilterEl.value = ruleFilterEl.value || 'low_v3';
         else ruleFilterEl.value = '';
 
         // 예측종목 탭: 국장/미장 select — 저점매수의 룰 select와 동일한 방식으로 값이

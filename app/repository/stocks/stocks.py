@@ -530,13 +530,14 @@ def get_interest_stocks(date: str, endDate: str, mode: str = "normal", rule: str
         params.append(target_value)
 
     elif mode == "low":
-        if rule in ("low_v1", "low_v2"):
+        if rule in ("low_v1", "low_v2", "low_v3"):
             base_sql += "  AND i.target = %s\n"
             params.append(rule)
         else:
             base_sql += "  AND i.target LIKE 'low%%'\n"
+        # low_v3(급락일 종가매수)는 당일 하락 종목이라 +3.3% 조건을 빼야 보인다
         base_sql += """
-          AND i.today_price_change_pct::numeric > 3.3
+          AND (i.target = 'low_v3' OR i.today_price_change_pct::numeric > 3.3)
         ORDER BY i.created_at::date, i.today_price_change_pct::numeric DESC
         """
 
@@ -572,12 +573,12 @@ def get_interest_stock_dates(mode: str = "normal", rule: str = None,
         """
         params.append(target_value)
     elif mode == "low":
-        if rule in ("low_v1", "low_v2"):
+        if rule in ("low_v1", "low_v2", "low_v3"):
             sql += "  AND i.target = %s\n"
             params.append(rule)
         else:
             sql += "  AND i.target LIKE 'low%%'\n"
-        sql += "  AND i.today_price_change_pct::numeric > 3.3\n"
+        sql += "  AND (i.target = 'low_v3' OR i.today_price_change_pct::numeric > 3.3)\n"
     else:
         raise ValueError(f"Invalid mode: {mode}")
     sql += "ORDER BY d"
@@ -953,6 +954,7 @@ def get_today_low_stocks(conn=None):
     select id, updated_at, nation, stock_code, stock_name, target 
     from interest_stocks 
     where target like 'low%%'
+      and target <> 'low_v3'   -- v3는 15:20 1회 확정 목록(재갱신 없음)이라 이탈 판정에서 제외
       and created_at::date = now()::date
       and updated_at <= now() - interval '15 minutes'
     """
