@@ -192,6 +192,9 @@ def debug_scheduler():
 def create_mock_scheduler():
     """모의투자 계좌 전용 스케줄러 (2026-08-20).
 
+    ⚠️ 2026-11-29: 여기 잡을 바꾸면 job/scheduler_catalog.py MOCK_JOBS도 같이 고칠 것 — 별도 프로세스라
+    '스케줄러' 탭이 메모리에서 읽을 수 없어 정적으로 복사해 둔다.
+
     ━━━ 왜 별도 프로세스인가 ━━━
     `kiwoom_fire_strategy_mock` / `kiwoom_trailing_stop` 은 **import 시점에** 계좌번호와 상태파일
     경로를 모듈 상수로 굳힌다(`ACNT_NO`, `STATE_FILE`, `FIRE_STATE_FILE` ...).
@@ -320,6 +323,8 @@ V8_EXIT_OFFSET_SEC, TRAILING_OFFSET_SEC, V8_BUY_OFFSET_SEC = 0, 10, 20
 
 def create_scheduler():
     global scheduler, executors
+    # 2026-11-29: 주식 관련 잡을 추가·삭제하거나 하는 일·읽고 쓰는 파일이 바뀌면 job/scheduler_catalog.py JOB_INFO도 고칠 것
+    # (/stocks/interest/view '스케줄러' 탭). 실행 시각은 이 스케줄러에서 직접 읽으므로 시각만 바꿀 땐 안 고쳐도 된다.
     # 2026-08-28: run_mock.py는 계좌/전략 배너 + 잡 목록을 찍는데 실계좌 쪽엔 없어서 뭐가 뜬
     # 프로세스인지 콘솔만 보고 확인할 방법이 없었다 — 같은 형식으로 맞춘다.
     # 2026-09-15: 이 배너의 '전략' 줄이 한동안 하드코딩된 문구(트레일링 -5%/익절 +20%/보유

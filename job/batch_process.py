@@ -98,7 +98,11 @@ def _assign_to_job(pid):
 # Job Object에도 등록해 서버가 비정상 종료돼도 OS가 정리한다(이중 안전장치).
 def _run_subprocess(argv, cwd=None):
     log = _get_batch_logger()
-    script_label = argv[-1] if argv else str(argv)
+    # 2026-11-29: 라벨 = 스크립트 경로 + 뒤 인자. 예전엔 argv[-1]만 찍어서 인자가 붙는 잡은 '--mock'·'kr'·종목코드처럼
+    # 무엇이 돌았는지 알 수 없었다. 스케줄러 탭(job/scheduler_catalog.last_runs)이 이 라벨로 최근 실행을 찾는다.
+    _si = next((i for i, a in enumerate(argv or []) if str(a).lower().endswith(('.py', '.bat'))), None)
+    script_label = (' '.join(str(a) for a in argv[_si:]) if _si is not None
+                    else (argv[-1] if argv else str(argv)))
     log.info(f'시작: {script_label}')
     tail = deque(maxlen=50)
     line_count = 0
