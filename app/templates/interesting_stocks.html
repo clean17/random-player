@@ -104,6 +104,9 @@
         /* 추천종목 탭 안내 문구('오늘 +4~12% 오른 …') — 아래 참고 표 설명(.ms-sub-rule, '… 회차 기준.')과 같은 글자(2026-11-29).
            처음엔 상태 문구(#9aa0a6)에 맞췄다가 너무 연해서 바꿈 */
         .ms-picks-disclaimer { margin: 4px 0 8px; font-size: 12px; color: #6b7280; }
+        /* 추천종목 탭 상태 문구('2026-11-24 15:20 확정 목록 …')도 위 안내 문구와 같은 색으로 통일(2026-11-29).
+           .ms-refresh-status 는 내 계좌 탭 등도 같이 써서 이 요소만 바꾼다 */
+        #ms-picks-status:not(.is-refreshing) { color: #6b7280; }
         #kiwoomEnvFilter.is-real { color: #d93025; font-weight: 700; border-color: #d93025; }
         /* 주문가능금액이 음수 = 예수금 초과 주문(미수금) */
         #ms-cash.is-negative { color: #d93025; }
