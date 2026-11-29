@@ -48,6 +48,8 @@
         .ms-env-note.is-live { color: #d93025; font-weight: 600; }
         /* 2026-09-15: 모의투자 애프터마켓 가격 미갱신 안내 — 경고보다는 약한 톤(주황) */
         .ms-env-note.is-stale-hint { color: #b8860b; font-weight: 600; }
+        /* 2026-11-29: 보유 목록 아래 등락률 계산법 안내 */
+        .ms-calc-note { font-size: 11px; color: #888; margin: 4px 2px 0; line-height: 1.5; }
         .ms-index-bar { display: flex; gap: 12px; font-size: 12px; }
         .ms-index-item { display: flex; gap: 4px; align-items: baseline; }
         .ms-index-name { color: #888; }
@@ -607,10 +609,8 @@
 <!--            <option value="low_v1">룰 V1</option>-->
             <option value="low_v2" selected>룰 V2</option>
         </select>
-        <select id="interestVersionFilter" class="rule-filter" style="display:none">
-            <option value="interest" selected>V1</option>
-            <option value="interest_v2">V2</option>
-        </select>
+        <!-- 2026-11-29: 관심종목 V1/V2 선택 제거 — V2(target='interest_v2', 2_finding_stocks_advanced)는 스케줄에서 빠졌고
+             사용자가 안 봄. 관심종목 탭은 항상 V1(target='interest')만 조회한다. -->
         <!-- 예측종목(LightGBM) 탭 전용: 국장/미장 선택 — 저점매수의 룰 select와 동일하게
              값이 바뀌면 loadData()로 다시 조회한다(페이지 이동 없음). -->
         <select id="predictMarketFilter" class="rule-filter" style="display:none">
@@ -966,6 +966,13 @@
                 <tbody><tr><td colspan="10" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
             </table>
         </div>
+        <!-- 2026-11-29: 등락률 계산법 안내. 실제 계산은 app/stock.py _build_holdings_payload 참고 —
+             계산 방식을 바꾸면 이 문구도 같이 고칠 것. -->
+        <p class="ms-calc-note">
+            등락률 = (현재가 − 기준가) ÷ 기준가. 기준가는 전일 <b>정규장 종가</b>(15:30)이며, 애프터장(16:00~20:00) 가격이 아닙니다.
+            08:00~09:00은 NXT 시세 기준. 장 마감 후·휴일의 현재가는 20:00 마지막 체결가라, 정규장 종가로 계산하는 공식 등락률과 다를 수 있습니다.
+            손익·수익률은 매수가 기준입니다.
+        </p>
 
         <details class="mystocks-orders-details" id="ms-orders-details">
             <summary class="mystocks-subtitle mystocks-orders-summary">주문 목록 <span class="mystocks-orders-count" id="ms-orders-count"></span></summary>
@@ -1097,7 +1104,6 @@
     const startDateInputEl = document.getElementById('dateInputStart');
     const endDateInputEl = document.getElementById('dateInputEnd');
     const ruleFilterEl = document.getElementById('ruleFilter');
-    const interestVersionFilterEl = document.getElementById('interestVersionFilter');
     const predictMarketFilterEl = document.getElementById('predictMarketFilter');
     const kiwoomEnvFilterEl = document.getElementById('kiwoomEnvFilter');
     const stockSearchInputEl = document.getElementById('stockSearchInput');
@@ -1145,11 +1151,6 @@
         ruleFilterEl.style.display = (tabId === 'tab-low') ? '' : 'none';
         if (tabId === 'tab-low') ruleFilterEl.value = ruleFilterEl.value || 'low_v2';
         else ruleFilterEl.value = '';
-
-        // 관심종목 탭: 저점매수의 룰 V1/V2와 같은 방식으로, 신호 버전(target='interest'/'interest_v2')을 선택
-        interestVersionFilterEl.style.display = (tabId === 'tab-summary') ? '' : 'none';
-        if (tabId === 'tab-summary') interestVersionFilterEl.value = interestVersionFilterEl.value || 'interest';
-        else interestVersionFilterEl.value = 'interest';
 
         // 예측종목 탭: 국장/미장 select — 저점매수의 룰 select와 동일한 방식으로 값이
         // 바뀌면 loadData()가 다시 조회한다.
@@ -1338,7 +1339,6 @@
     }
 
     ruleFilterEl.addEventListener('change', loadData);
-    interestVersionFilterEl.addEventListener('change', loadData);
     // 예측종목: 국장/미장을 고르면(ruleFilterEl과 동일한 방식) 다시 조회
     predictMarketFilterEl.addEventListener('change', loadData);
     stockSearchInputEl.addEventListener('input', applyStockSearchFilter);
@@ -3324,7 +3324,7 @@
 
             if (target === 'tab-summary') {
                 endDateInputEl.style.display = 'block';
-                payload.target = interestVersionFilterEl.value || 'interest';
+                payload.target = 'interest';   // V2 선택은 2026-11-29 제거
                 const res2 = await fetch(url2, {
                     method: 'POST',
                     headers: { 'Content-Type':'application/json', 'Accept':'application/json' },
