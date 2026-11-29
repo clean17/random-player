@@ -550,6 +550,43 @@ def get_interest_stocks(date: str, endDate: str, mode: str = "normal", rule: str
     return rows
 
 
+# 실시간·저점매수 탭 달력 옆 ◀ ▶(2026-11-29): get_interest_stocks 와 같은 조건으로 데이터가 있는 날짜만.
+# 조건을 바꾸면 위 get_interest_stocks 와 같이 맞춰야 한다(안 그러면 이동한 날짜가 빈 화면이 된다).
+@db_transaction
+def get_interest_stock_dates(mode: str = "normal", rule: str = None,
+                             target_value: str = 'interest', conn=None):
+    sql = """
+    SELECT DISTINCT to_char(i.created_at::date, 'YYYYMMDD') AS d
+    FROM interest_stocks i
+    JOIN stocks s ON i.stock_code = s.stock_code
+    WHERE s.flag = TRUE
+    """
+    params = []
+    if mode == "normal":
+        if target_value not in ('interest', 'interest_v2'):
+            raise ValueError(f'지원하지 않는 target_value: {target_value}')
+        sql += """
+      AND i.today_price_change_pct::float >= 4
+      AND i.current_trading_value::numeric > 5_000_000_000
+      AND i.target = %s
+        """
+        params.append(target_value)
+    elif mode == "low":
+        if rule in ("low_v1", "low_v2"):
+            sql += "  AND i.target = %s\n"
+            params.append(rule)
+        else:
+            sql += "  AND i.target LIKE 'low%%'\n"
+        sql += "  AND i.today_price_change_pct::numeric > 3.3\n"
+    else:
+        raise ValueError(f"Invalid mode: {mode}")
+    sql += "ORDER BY d"
+
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        return [r[0] for r in cur.fetchall()]
+
+
 # 즐겨찾기 종목별 interest_stocks 최신(마지막) 1건만 반환.
 # 기존엔 signal_days/total_rate_of_increase 등 기간 집계를 보여줬으나(get_interest_stocks_info),
 # 즐겨찾기는 "지금 이 종목 상태"가 궁금한 용도라 실시간 탭(get_interest_stocks, mode='normal')과

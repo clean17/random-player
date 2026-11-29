@@ -15,7 +15,7 @@ from app.repository.stocks.stocks import merge_daily_interest_stocks, get_intere
     get_favorite_stocks_latest, \
     update_low_stock_graph, update_interest_stock_close_correctly_list, find_stocks_by_name_prefix, \
     upsert_reserved_stocks, get_reserved_stocks, clear_reserved_stocks, \
-    mark_stock_viewed, get_viewed_stocks, get_logo_urls_by_codes
+    mark_stock_viewed, get_viewed_stocks, get_logo_urls_by_codes, get_interest_stock_dates
 from app.repository.users.users import find_user_by_username
 import time
 from utils.toss_openapi import get_quotes
@@ -168,6 +168,18 @@ def get_interesting_stocks_info():
     target_value = data.get("target") or 'interest'
     stocks = get_interest_stocks_info(date, endDate, target_value=target_value)
     return _attach_live_change_rate(stocks)
+
+@stock.route("/interest/data/dates", methods=["GET"])
+@login_required
+def get_interest_data_dates():
+    """실시간(kind=today)·저점매수(kind=low, rule) 탭에 데이터가 있는 날짜(YYYYMMDD) 목록, 오름차순 —
+    달력 옆 ◀ ▶ 버튼이 데이터 있는 이전/다음 날짜로 건너뛰는 데 쓴다(2026-11-29)."""
+    kind = request.args.get('kind') or 'today'
+    if kind == 'low':
+        return jsonify(get_interest_stock_dates("low", rule=request.args.get('rule') or None))
+    if kind == 'today':
+        return jsonify(get_interest_stock_dates("normal", target_value='interest'))
+    return jsonify({"error": f"지원하지 않는 kind: {kind}"}), 400
 
 @stock.route("/interest/data/low", methods=["POST"])
 def get_low_stocks():
