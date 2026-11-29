@@ -101,6 +101,9 @@
         .ms-index-item .value { font-weight: 600; }
         .ms-refresh-status { font-size: 12px; color: #9aa0a6; margin-left: auto; }
         .ms-refresh-status.is-refreshing { color: #1a73e8; }
+        /* 추천종목 탭 안내 문구('오늘 +4~12% 오른 …') — 아래 참고 표 설명(.ms-sub-rule, '… 회차 기준.')과 같은 글자(2026-11-29).
+           처음엔 상태 문구(#9aa0a6)에 맞췄다가 너무 연해서 바꿈 */
+        .ms-picks-disclaimer { margin: 4px 0 8px; font-size: 12px; color: #6b7280; }
         #kiwoomEnvFilter.is-real { color: #d93025; font-weight: 700; border-color: #d93025; }
         /* 주문가능금액이 음수 = 예수금 초과 주문(미수금) */
         #ms-cash.is-negative { color: #d93025; }
@@ -879,20 +882,20 @@
                 <thead>
                 <tr>
                     <th>종목명</th>
-                    <th class="right" title="추천 v2 점수(5점 만점)">추천 점수</th>
+                    <th class="right ms-sortable" data-sort="score" title="추천 v2 점수(5점 만점)">추천 점수</th>
                     <!-- 2026-11-29: 지분율·5일 변화 두 칸을 위 표들과 같은 한 칸(msForeignHoldHtml)으로 합침.
                          순서: 추천 점수 → 지분율 → 5일 합계 → 현재가 → 당시 가격 → 등락률 → 거래대금 → 거래대금 증가율. 기준일 칸은 제거
                          (기준일은 지분율 헤더 둘째 줄과 셀 툴팁에 나온다) -->
-                    <th class="right" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
-                    <th class="right" title="기준일 포함 최근 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원">외국인 순매수(5일 합계)</th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th class="right ms-sortable" data-sort="foreign_net5_eok" title="기준일 포함 최근 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원">외국인 순매수(5일 합계)</th>
                     <th class="right">현재가</th>
                     <!-- 과거 날짜 조회 때만 보임(위 추천 표와 같은 규칙·순서, 2026-11-29) -->
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
-                    <th class="right">등락률</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
                     <!-- 2026-11-29 추가. 2026-11-29 이전 생성분엔 값이 없어 '-' -->
-                    <th class="right" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
-                    <th class="right">거래대금 증가율</th>
+                    <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
+                    <th class="right ms-sortable" data-sort="trading_value_change_pct">거래대금 증가율</th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -912,18 +915,18 @@
                 <thead>
                 <tr>
                     <th>종목명</th>
-                    <th class="right" title="추천 v2 점수(5점 만점)">추천 점수</th>
+                    <th class="right ms-sortable" data-sort="score" title="추천 v2 점수(5점 만점)">추천 점수</th>
                     <!-- 2026-11-29: 위 추천 표와 같은 순서(현재가 → 당시 가격 → 등락률). 당시 가격은 과거 날짜 조회 때만 -->
                     <th class="right">현재가</th>
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
-                    <th class="right">등락률</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
                     <!-- 2026-11-29 추가. 이전 생성분엔 값이 없어 '-' -->
-                    <th class="right" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
-                    <th class="right">거래대금 증가율</th>
+                    <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
+                    <th class="right ms-sortable" data-sort="trading_value_change_pct">거래대금 증가율</th>
                     <th class="right">종가위치</th>
                     <th class="right">60일선 이격</th>
-                    <th class="right">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -2560,18 +2563,7 @@
             tbody.innerHTML = msEmptyRowHtml('#table-first-jump');
             return;
         }
-        tbody.innerHTML = rows.map(r => `
-        <tr>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks))}</td>
-          <td class="right">${msScore5(r.points)}</td>
-          ${msPicksPriceCellsHtml(r)}
-          <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
-          <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
-          <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
-          <td class="right">${r.clv != null ? Number(r.clv).toFixed(2) : '-'}</td>
-          <td class="right">${r.ma60_gap != null ? (r.ma60_gap >= 0 ? '+' : '') + Number(r.ma60_gap).toFixed(1) + '%' : '-'}</td>
-          <td class="right">${msForeignHoldHtml(r)}</td>
-        </tr>`).join('');
+        msSetSubRows('table-first-jump', rows);
     }
 
     // 2026-11-29: 참고 표(외국인 지분율 급증·첫 급등)는 추천 점수 2.0(5점 만점) 미만을 화면에서 뺀다
@@ -2594,7 +2586,85 @@
             tbody.innerHTML = msEmptyRowHtml('#table-foreign-surge');
             return;
         }
-        tbody.innerHTML = rows.map(r => `
+        msSetSubRows('table-foreign-surge', rows);
+    }
+
+    // ── 참고 표 헤더 정렬(2026-11-29) — 첫 급등·외국인 지분율 급증.
+    // 추천 표(msPicksSort)와 같은 규칙: 같은 헤더를 다시 누르면 방향 반전, 다른 헤더면 내림차순부터.
+    // 정렬 상태는 표마다 따로 두고, 날짜를 바꿔 다시 불러와도 유지한다. 값이 없으면 내림차순에서 맨 뒤.
+    const MS_SUB_SORT_GETTERS = {
+        score: r => Number(r.points ?? (r.score != null ? r.score * 10 : -Infinity)),
+        today_price_change_pct: r => Number(r.today_price_change_pct ?? -Infinity),
+        current_trading_value: r => Number(r.current_trading_value ?? -Infinity),
+        trading_value_change_pct: r => Number(r.trading_value_change_pct ?? -Infinity),
+        foreign_net: r => Number(r.foreign_net ?? -Infinity),
+        institution_net: r => Number(r.institution_net ?? -Infinity),
+        foreign_hold_chg5: r => Number(r.foreign_hold_chg5 ?? -Infinity),
+        foreign_net5_eok: r => Number(r.foreign_net5_eok ?? -Infinity),
+    };
+    const msSubSort = {};   // tableId → { key, dir }
+    const msSubRows = {};   // tableId → 마지막으로 받은(필터 후) 행, 정렬 전 원래 순서
+    const MS_SUB_ROW_HTML = {
+        'table-first-jump': r => msFirstJumpRowHtml(r),
+        'table-foreign-surge': r => msForeignSurgeRowHtml(r),
+    };
+
+    function msSetSubRows(tableId, rows) {
+        msSubRows[tableId] = rows || [];
+        msRenderSubRows(tableId);
+    }
+
+    function msRenderSubRows(tableId) {
+        const tbody = document.querySelector(`#${tableId} tbody`);
+        if (!tbody) return;
+        const st = msSubSort[tableId];
+        const get = st && MS_SUB_SORT_GETTERS[st.key];
+        let rows = msSubRows[tableId] || [];
+        if (get) {
+            const sign = st.dir === 'asc' ? 1 : -1;
+            rows = rows.slice().sort((a, b) => {
+                const d = get(a) - get(b);
+                return Number.isNaN(d) ? 0 : sign * d;   // 둘 다 값 없음(-Infinity - -Infinity) 등
+            });
+        }
+        tbody.innerHTML = rows.map(MS_SUB_ROW_HTML[tableId]).join('');
+        document.querySelectorAll(`#${tableId} thead [data-sort]`).forEach(el => {
+            const active = !!st && el.dataset.sort === st.key;
+            el.classList.toggle('ms-sorted', active);
+            el.dataset.sortDir = active ? st.dir : '';
+        });
+    }
+
+    Object.keys(MS_SUB_ROW_HTML).forEach(tableId => {
+        document.querySelector(`#${tableId} thead`)?.addEventListener('click', (e) => {
+            const el = e.target.closest('[data-sort]');
+            if (!el) return;
+            const key = el.dataset.sort;
+            const cur = msSubSort[tableId];
+            msSubSort[tableId] = (cur && cur.key === key)
+                ? { key, dir: cur.dir === 'asc' ? 'desc' : 'asc' }
+                : { key, dir: 'desc' };
+            if (msSubRows[tableId] && msSubRows[tableId].length) msRenderSubRows(tableId);
+        });
+    });
+
+    function msFirstJumpRowHtml(r) {
+        return `
+        <tr>
+          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks))}</td>
+          <td class="right">${msScore5(r.points)}</td>
+          ${msPicksPriceCellsHtml(r)}
+          <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
+          <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
+          <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
+          <td class="right">${r.clv != null ? Number(r.clv).toFixed(2) : '-'}</td>
+          <td class="right">${r.ma60_gap != null ? (r.ma60_gap >= 0 ? '+' : '') + Number(r.ma60_gap).toFixed(1) + '%' : '-'}</td>
+          <td class="right">${msForeignHoldHtml(r)}</td>
+        </tr>`;
+    }
+
+    function msForeignSurgeRowHtml(r) {
+        return `
         <tr>
           <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks))}</td>
           <td class="right">${msScore5(r.points)}</td>
@@ -2604,8 +2674,9 @@
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
           <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
           <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
-        </tr>`).join('');
+        </tr>`;
     }
+
     let msPicksSort = { key: null, dir: 'desc' };  // key=null이면 기본 정렬(등급 → 점수 내림차순)
 
     function msSortPicks(picks) {

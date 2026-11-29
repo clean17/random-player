@@ -942,6 +942,8 @@ function renderButton(btn) {
     btn.innerHTML = getIconSVG(shape, favorited);
     btn.setAttribute("aria-pressed", String(favorited));
     btn.setAttribute("aria-label", favorited ? "즐겨찾기 해제" : "즐겨찾기 추가");
+    // 마우스를 올리면 지금 누르면 무엇을 하는지 보여준다(2026-11-29, 추천종목 '관리' 칸 요청 — 카드 화면도 같이)
+    btn.title = favorited ? "즐겨찾기 해제" : "즐겨찾기 추가";
 }
 
 async function requestToggleFavorite({ stockCode }) {
@@ -976,6 +978,7 @@ function renderReserveButton(btn) {
     btn.innerHTML = getReserveIconSVG(reserved);
     btn.setAttribute("aria-pressed", String(reserved));
     btn.setAttribute("aria-label", reserved ? "자동매수 대상 해제" : "자동매수 대상 추가");
+    btn.title = reserved ? "자동매수 대상 해제" : "자동매수 대상 추가";
     btn.classList.toggle("is-reserved", reserved);
 }
 
