@@ -1622,10 +1622,28 @@
         }, 0);
     });
 
-    // 오늘 날짜 기본값
+    // 달력 기본값 = 마지막 정규장 날짜(2026-11-29). 기간 달력(관심종목 등)은 그날부터 interval일 전 ~ 그날
+    // (예: 11-29(일)이면 11-27, 기간은 11-21 ~ 11-27). 휴장일은 서버 KRX_HOLIDAYS(auto_trading/kiwoom_api.py) —
+    // 서버 재시작 전 등으로 목록이 비어 있으면 주말만 건너뛴다.
+    const KRX_HOLIDAYS = new Set({{ (krx_holidays or [])|tojson }});
+    function isKrxBusinessDay(d) {
+        const day = d.getDay();
+        if (day === 0 || day === 6) return false;
+        const key = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+        return !KRX_HOLIDAYS.has(key);
+    }
+    // 개장일이라도 09:00 전이면 아직 그날 장이 안 열렸으니 이전 개장일
+    function lastRegularSessionDate() {
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        if (new Date().getHours() < 9) d.setDate(d.getDate() - 1);
+        for (let i = 0; i < 20 && !isKrxBusinessDay(d); i++) d.setDate(d.getDate() - 1);
+        return d;
+    }
+
     function setDefaultDateToday(interval=0, dateEl){
-        const now = new Date();
-        const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() - interval);
+        const base = lastRegularSessionDate();
+        const target = new Date(base.getFullYear(), base.getMonth(), base.getDate() - interval);
         const yyyy = target.getFullYear();
         const mm = String(target.getMonth() + 1).padStart(2, '0');
         const dd = String(target.getDate()).padStart(2, '0');

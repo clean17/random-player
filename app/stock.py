@@ -500,7 +500,10 @@ def export_interest_picks_excel():
 @stock.route("/interest/view", methods=["GET"])
 @login_required
 def get_view_of_interesting_stocks():
-    return render_template("interesting_stocks.html", version=int(time.time()))
+    # 2026-11-29: 달력 기본값을 '마지막 정규장 날짜'로 — 화면이 공휴일을 건너뛸 수 있게 KRX 휴장일을 넘긴다
+    from auto_trading.kiwoom_api import KRX_HOLIDAYS
+    krx_holidays = sorted(d.strftime('%Y%m%d') for d in KRX_HOLIDAYS)
+    return render_template("interesting_stocks.html", version=int(time.time()), krx_holidays=krx_holidays)
 
 
 @stock.route("/scheduler/info", methods=["GET"])
