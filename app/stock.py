@@ -947,16 +947,29 @@ def _day_change_rate_from_pkl(stk_cd):
     그대로** 쓴다 — 이러면 장중엔 자동으로 '오늘(진행중) vs 어제'가 되고, 장마감 후부터
     다음 거래일 pkl이 갱신되기 전까지는 자동으로 '방금 마감된 세션 vs 그 전날'이 유지된다
     (다른 증권사 앱들이 마감 후에도 그날 등락률을 계속 보여주는 것과 같은 동작 — 시간으로
-    구분선을 긋지 않고 '데이터가 실제로 갱신됐는가'로 자연히 구분된다)."""
+    구분선을 긋지 않고 '데이터가 실제로 갱신됐는가'로 자연히 구분된다).
+
+    2026-11-29: 분모를 '직전 행 종가'에서 '기준가'(직전 행의 정규장 종가)로 바꿨다. KRX 애프터마켓
+    (2026-09-14~) 이후 pkl 종가는 20:00 마지막 체결가라, 마지막 두 종가를 그대로 나누면 20:00 가격끼리
+    비교가 된다(241710 11/27: 122,400 / 134,000 = -8.66%). 기준가 = 종가 × 정규장종가비율
+    (AutoSales 2_finding이 그날 행을 쓰고 random-player 20:40 job이 비율을 채운다) → 122,400 / 128,000 = -4.38%.
+    비율이 없는 행(9/14 이전 등)은 종가 = 정규장 종가라 1.0으로 본다."""
     try:
         if not stk_cd:
             return None
-        d = v8_strategy._load_daily(stk_cd)
-        if d is None or len(d) < 2:
+        path = os.path.join(v8_strategy.PKL_DIR, stk_cd + '.pkl')
+        if not os.path.exists(path):
             return None
-        close = d['close']
-        prev_close = float(close.iloc[-2])
-        return float(close.iloc[-1]) / prev_close - 1.0 if prev_close > 0 else None
+        df = pd.read_pickle(path)
+        if not isinstance(df, pd.DataFrame) or len(df) < 2 or '종가' not in df.columns:
+            return None
+        df = df[~df.index.duplicated(keep='last')].sort_index()
+        close = pd.to_numeric(df['종가'], errors='coerce')
+        ratio = (pd.to_numeric(df['정규장종가비율'], errors='coerce').fillna(1.0)
+                 if '정규장종가비율' in df.columns else pd.Series(1.0, index=df.index))
+        cur = float(close.iloc[-1])
+        base = float(close.iloc[-2]) * float(ratio.iloc[-2])
+        return cur / base - 1.0 if base > 0 and cur > 0 else None
     except Exception:
         return None
 
