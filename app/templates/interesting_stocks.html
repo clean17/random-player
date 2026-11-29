@@ -2527,11 +2527,13 @@
     // 2026-10-06: 적극매수에 수급 조건이 붙어 '점수 0.70 이상인데 매수'가 생겼다. 점수만으로 정렬하면
     // 그런 종목이 적극매수 사이에 끼어 보이므로, 등급(적극매수>매수>관심) 먼저 묶고 그 안에서 점수순으로 한다.
     // 기본 정렬(서버가 준 순서 = 점수순)도 같은 규칙을 적용한다.
-    const MS_LABEL_RANK = { '적극매수': 2, '매수': 1 };
-    const msLabelScore = p => (MS_LABEL_RANK[p.label] ?? 0) * 100 + Number(p.score ?? -Infinity);
+    // 2026-11-29: 등급 먼저 묶던 규칙 폐지(사용자 결정) — 수급 강등이 장중 잠정치 기준이라 없앴고(job/interest_stock_picks.py _label),
+    // 등급 우선 정렬은 ★4.0(수급 강등 '관심')이 ★3.5 '매수' 아래로 가서 순서가 틀린 것처럼 보였다. 이제 '추천' 헤더 정렬은 점수순이고,
+    // 기본 정렬은 서버 순서(점수 → 60일 고가 근접 = 실제 순위)를 그대로 쓴다.
+    const msPickScore = p => Number(p.points ?? (p.score != null ? p.score * 10 : -Infinity));
     const MS_PICKS_SORT_GETTERS = {
-        label: msLabelScore,
-        upside_tier: msLabelScore,
+        label: msPickScore,
+        upside_tier: msPickScore,
         today_price_change_pct: p => Number(p.today_price_change_pct ?? -Infinity),
         trading_value_change_pct: p => Number(p.trading_value_change_pct ?? -Infinity),
         current_trading_value: p => Number(p.current_trading_value ?? -Infinity),
@@ -2736,11 +2738,12 @@
         </tr>`;
     }
 
-    let msPicksSort = { key: null, dir: 'desc' };  // key=null이면 기본 정렬(등급 → 점수 내림차순)
+    let msPicksSort = { key: null, dir: 'desc' };  // key=null이면 기본 정렬(서버가 준 순위 그대로)
 
     function msSortPicks(picks) {
-        const get = (msPicksSort.key && MS_PICKS_SORT_GETTERS[msPicksSort.key]) || msLabelScore;
-        const sign = (msPicksSort.key && msPicksSort.dir === 'asc') ? 1 : -1;
+        const get = msPicksSort.key && MS_PICKS_SORT_GETTERS[msPicksSort.key];
+        if (!get) return picks.slice();
+        const sign = msPicksSort.dir === 'asc' ? 1 : -1;
         return picks.slice().sort((a, b) => sign * (get(a) - get(b)));
     }
 
