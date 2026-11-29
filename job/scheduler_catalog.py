@@ -127,7 +127,7 @@ JOB_INFO: Dict[str, Dict] = {
     'run_interest_stock_picks': dict(
         group='관심·추천', title='추천종목 v2 생성',
         script=RP + r'\job\interest_stock_picks.py',
-        what='전 종목 스냅샷으로 10개 조건 점수를 매겨 6점(★3.0)↑ 상위 10개를 고르고, 외국인·기관 수급과 뉴스를 붙인다. '
+        what='전 종목 스냅샷으로 10개 조건 점수를 매겨 6점(★3.0)↑ 상위 8개를 고르고, 외국인·기관 수급과 뉴스를 붙인다. '
              '스냅샷이 60분보다 오래되면 만들지 않는다.',
         reads=[_SNAP, AS + r'\data\investor_flow.pkl', '키움 ka10059 (최대 10종목)', '토스 뉴스'],
         writes=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json']),
@@ -179,7 +179,7 @@ JOB_INFO: Dict[str, Dict] = {
     'run_kiwoom_fire_buy': dict(
         group='자동매매', title='fire 동시호가 매수 (모의)',
         script=RP + r'\auto_trading\kiwoom_fire_strategy_mock.py run_fire_buy_cycle()',
-        what='15:20~15:30 동시호가에 추천종목 v2 상위 10 ∪ 직접 체크 종목을 시장가로 산다(종가 체결). '
+        what='15:20~15:30 동시호가에 추천종목 v2 상위 8 ∪ 직접 체크 종목을 시장가로 산다(종가 체결). '
              '16~19시 잡은 모의 서버가 애프터마켓 주문을 거부해 사실상 무동작.',
         reads=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json', 'DB reserved 체크', _PKL],
         writes=['키움 주문 (모의)', RP + r'\auto_trading\kiwoom_fire_state_mock_{계좌}.json',

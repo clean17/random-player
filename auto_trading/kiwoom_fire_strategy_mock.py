@@ -3,7 +3,7 @@
 fire(급상승 관심종목) 자동 매수 전략.
 
 ⚠️ 2026-11-14 변경 — 아래 1·2·3번은 폐기됐다. 지금 매수 대상은
-   '오늘 v2 추천(job/interest_stock_picks.py) 상위 10개 전체(PICKS_BUY_LABELS)' ∪ '화면에서 직접 체크(reserved)'다
+   '오늘 v2 추천(job/interest_stock_picks.py) 상위 MAX_N개 전체(PICKS_BUY_LABELS, 2026-11-29 10→8)' ∪ '화면에서 직접 체크(reserved)'다
    (get_v2_buy_candidates). 청산은 kiwoom_trailing_stop (모의 손절 -20% / 보유 10영업일, 실전 -6% / 15영업일).
    reserved 체크는 평일 20:00 일괄 해제된다.
    시장폭 레짐 게이트(BREADTH_MIN)와 종가위치 필터(CLOSE_POS_MIN)는 각각 2026-08~09부터 0(꺼짐)이었고
@@ -304,7 +304,7 @@ REBUY_PROFIT_CAP = 0.05    # 2026-08-29: 이미 보유 중인 종목의 추가�
 # 15:21 시점 추천은 15:20 잡이 만든 것(스냅샷은 15:00 시작분 = 15:00~15:13 시세)이다.
 PICKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          'logs', 'interest_stock_picks')
-PICKS_BUY_LABELS = ('적극매수', '매수', '관심')   # v2 라벨 중 자동매수할 것 = 추천 상위 10개 전체.
+PICKS_BUY_LABELS = ('적극매수', '매수', '관심')   # v2 라벨 중 자동매수할 것 = 추천 상위 MAX_N개 전체(2026-11-29 10→8).
                            # 2026-11-14 적극매수만 → 전체(사용자 요청). 2년 슬롯 시뮬(10종목, 10일 보유,
                            # 손절 없음)에서 상위10 전체 월 +2.7% vs 적극매수만 +0.7%. 다만 종목별 분석에선
                            # 반대(8점↑ 시장 대비 +1.18%p vs 상위10 +0.87%p)라 둘 다 오차 범위 — 모의 실측으로 판단.
@@ -490,17 +490,21 @@ def log_config():
     """서버(스케줄러) 시작 시 1회 호출 — 지금 이 프로세스(모의 전용)에 실제로 로드된 fire
     매수 상수를 로그에 남긴다 (2026-09-15 사용자 요청, kiwoom_v8_strategy.log_config()와
     같은 목적). ⚠️ 상수를 하나라도 추가/변경하면 이 함수도 같이 갱신할 것."""
+    try:   # 2026-11-29: 추천 개수(상위 N)는 추천 모듈 상수 — 여기 하드코딩하지 않고 실제 값을 찍는다
+        from job.interest_stock_picks import MAX_N as _picks_n
+    except Exception:
+        _picks_n = '?'
     _log.info(
         'fire 매수 설정: CASH_DEPLOY_RATIO=%.0f%% '
         'BUY_SLOTS=%d POS_CAP_DIVISOR=%d POS_CAP_ASSET_RATIO=%s COOLDOWN_DAYS=%d일 REBUY_PROFIT_CAP=%.0f%% '
-        'MAX_TOTAL_HOLDINGS=%s | 매수대상=v2 %s ∪ 직접체크 (추천 유효 %d분)',
+        'MAX_TOTAL_HOLDINGS=%s | 매수대상=v2 추천 상위 %s(%s) ∪ 직접체크 (추천 유효 %d분)',
         CASH_DEPLOY_RATIO * 100, BUY_SLOTS, POS_CAP_DIVISOR,
         ('총자산의 %.1f%%' % (POS_CAP_ASSET_RATIO * 100)) if POS_CAP_ASSET_RATIO is not None else '없음(한도/분모)',
-        COOLDOWN_DAYS, REBUY_PROFIT_CAP * 100, MAX_TOTAL_HOLDINGS, '/'.join(PICKS_BUY_LABELS), PICKS_MAX_AGE_MIN)
+        COOLDOWN_DAYS, REBUY_PROFIT_CAP * 100, MAX_TOTAL_HOLDINGS, _picks_n, '/'.join(PICKS_BUY_LABELS), PICKS_MAX_AGE_MIN)
 
 
 def run_fire_buy_cycle(candidates_end_date: Optional[datetime.date] = None):
-    """15:21 동시호가: v2 추천 상위 10 ∪ 직접 체크 → 쿨다운/보유수익률상한/일일한도 거르고 시장가 매수.
+    """15:21 동시호가: v2 추천 상위 MAX_N(8) ∪ 직접 체크 → 쿨다운/보유수익률상한/일일한도 거르고 시장가 매수.
 
     candidates_end_date: 기본 None(=오늘, 정기 15:21 잡과 동일 동작). get_fire_candidates()의
     '오늘 신호 필요' 게이트(09:00 이후)를 우회해 특정 과거 시점 기준 fire 후보로 사고 싶을 때만

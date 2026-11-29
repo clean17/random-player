@@ -86,7 +86,11 @@ def main():
     print(f'   API host   : {_cfg_for()["base_url"]}')
     print(f'   계좌번호    : {acnt_no}')
     # 수치는 하드코딩하지 말고 실제 함수값을 찍는다(2026-11-15: 손절을 -20%로 바꿨는데 여기만 -6%로 남아 있었음)
-    print(f'   전략        : fire (15:21 동시호가 시장가 매수 — 대상: v2 추천 상위 10 ∪ 직접 체크)')
+    try:   # 추천 개수는 실제 상수를 찍는다(2026-11-29 10 → 8)
+        from job.interest_stock_picks import MAX_N as _picks_n
+    except Exception:
+        _picks_n = '?'
+    print(f'   전략        : fire (15:21 동시호가 시장가 매수 — 대상: v2 추천 상위 {_picks_n} ∪ 직접 체크)')
     try:
         from auto_trading import kiwoom_fire_strategy_mock as _fm
         print(f'   매수 사이징 : 종목당 총자산 {_fm.POS_CAP_ASSET_RATIO * 100:.1f}% (총 한도 = 주문가능현금 {_fm.CASH_DEPLOY_RATIO:.0%})')
