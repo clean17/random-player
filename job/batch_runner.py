@@ -18,7 +18,7 @@ from job.batch_process import predict_stock_graph, find_stocks, find_low_stocks,
     run_v8_screen, run_v8_buy, run_v8_exit, run_v8_eod, fetch_us_stock_data, \
     predict_kr_stocks_lgbm, predict_us_stocks_lgbm, recalibrate_v1_filters, \
     refresh_kr_lgbm_gallery, refresh_us_lgbm_gallery, collect_investor_flow, refresh_krx_holidays_job, \
-    clear_reserved_stocks_daily
+    clear_reserved_stocks_daily, mark_kiwoom_flow_exits
 from job.buy_lotto import async_buy_lotto
 # utils패키지의 모듈을 임포트
 from job.compress_file import compress_directory_to_zip
@@ -297,6 +297,13 @@ def create_mock_scheduler():
         reconcile_kiwoom_fills_final,
         trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=10),
         id="mock_reconcile_fills", executor="io", replace_existing=True,
+    )
+    # 확정 수급 판정 (2026-11-30) — 오늘 fire 매수 종목이 외국인·기관 둘 다 순매도면 다음날 시가 매도 예약.
+    # 수급은 20:00 이후 확정되고, 20:10 최종 정산이 미체결 매수를 지운 뒤라야 하므로 20:35.
+    scheduler.add_job(
+        mark_kiwoom_flow_exits,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=35),
+        id="mock_flow_exit_mark", executor="io", replace_existing=True,
     )
     # 체결 정산 — 장중 15분 간격 (2026-09-03 추가, real 쪽 09-27 잡과 동일 근거).
     # fire 매수가 동시호가 시장가로 들어가면 실제로는 15:30 확정 종가로 체결되지만,

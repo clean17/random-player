@@ -97,6 +97,12 @@ def main():
     except Exception:
         pass
     print(f'   청산        : 손절 {stop_loss_rate_for("mock") * 100:.0f}% + 보유 {max_hold_days_for("mock")}영업일, 트레일링 없음')
+    try:   # 2026-11-30 수급 매도 — 실제 모듈 상수를 찍는다
+        from auto_trading import kiwoom_trailing_stop as _ts
+        _fe = '켜짐 (20:35 확정 수급 외국인·기관 둘 다 순매도 → 다음날 09:00 시장가 매도)' if _ts.FLOW_EXIT_ENABLED else '꺼짐'
+        print(f'   수급 매도    : {_fe}')
+    except Exception:
+        pass
     print('=' * 68)
 
     scheduler = create_mock_scheduler()

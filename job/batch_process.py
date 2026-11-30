@@ -691,6 +691,16 @@ def clear_reserved_stocks_daily():
         _log.error(f'clear_reserved_stocks_daily 실패: {e}')
 
 
+def mark_kiwoom_flow_exits():
+    """평일 20:35 (모의 프로세스) — 오늘 fire 매수 종목의 확정 수급이 외국인·기관 둘 다 순매도면
+    다음 거래일 시가 매도로 표시한다(2026-11-30). 근거는 kiwoom_trailing_stop.FLOW_EXIT_ENABLED 주석."""
+    from auto_trading.kiwoom_trailing_stop import mark_flow_exits, _log
+    try:
+        mark_flow_exits()
+    except Exception as e:
+        _log.error(f'mark_kiwoom_flow_exits 실패: {e}')
+
+
 def run_kiwoom_fire_buy():
     # is_market_open()이 아니라 동시호가 전용 게이트(15:20~15:30) — 2026-08-25부터
     # 연속거래 시장가(15:18/19) 대신 동시호가 시장가로 바꿔 '종가 매수'가 되게 한다.

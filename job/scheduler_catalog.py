@@ -179,8 +179,10 @@ JOB_INFO: Dict[str, Dict] = {
     'run_kiwoom_trailing_stop': dict(
         group='자동매매', title='트레일링·손절 청산',
         script=RP + r'\auto_trading\kiwoom_trailing_stop.py run_cycle()',
-        what='실전: v8이 사지 않은 잔존 종목 청산. 모의: fire로 산 전 종목 청산(손절 -20%, 보유 10영업일).',
-        reads=['키움 계좌 kt00018', RP + r'\auto_trading\kiwoom_trailing_state_{real|mock_계좌}.json'],
+        what='실전: v8이 사지 않은 잔존 종목 청산. 모의: fire로 산 전 종목 청산(손절 -20%, 보유 10영업일, '
+             '확정 수급 둘다매도 표시 종목은 다음날 09:00 시장가 매도).',
+        reads=['키움 계좌 kt00018', RP + r'\auto_trading\kiwoom_trailing_state_{real|mock_계좌}.json',
+               RP + r'\auto_trading\kiwoom_flow_exit_mock_{계좌}.json (모의)'],
         writes=['키움 주문', RP + r'\auto_trading\kiwoom_trailing_state_{real|mock_계좌}.json',
                 RP + r'\logs\kiwoom_trading\trades_{real|mock_계좌}.jsonl']),
     'run_kiwoom_fire_buy': dict(
@@ -191,6 +193,13 @@ JOB_INFO: Dict[str, Dict] = {
         reads=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json', 'DB reserved 체크', _PKL],
         writes=['키움 주문 (모의)', RP + r'\auto_trading\kiwoom_fire_state_mock_{계좌}.json',
                 RP + r'\logs\kiwoom_trading\trades_mock_{계좌}.jsonl']),
+    'mark_kiwoom_flow_exits': dict(
+        group='자동매매', title='확정 수급 판정 → 다음날 매도 예약 (모의)',
+        script=RP + r'\auto_trading\kiwoom_trailing_stop.py mark_flow_exits()',
+        what='오늘 fire로 산 종목의 확정 수급(20시 이후)이 외국인·기관 둘 다 순매도면 표시한다. '
+             '다음 거래일 청산 잡이 09:00 첫 사이클에 시장가로 판다(2년 검증: 해당 종목 10일 보유 -2.1% vs 다음날 매도 +0.6%).',
+        reads=[RP + r'\logs\kiwoom_trading\trades_mock_{계좌}.jsonl (오늘 fire 매수)', '키움 수급 ka10059'],
+        writes=[RP + r'\auto_trading\kiwoom_flow_exit_mock_{계좌}.json']),
     'reconcile_kiwoom_fills': dict(
         group='자동매매', title='체결 정산 (장중)',
         script=RP + r'\auto_trading\kiwoom_trailing_stop.py reconcile_fills()',
@@ -283,6 +292,8 @@ MOCK_JOBS: List[Dict] = [
     dict(id='mock_account_summary', func='log_kiwoom_account_summary', interval=dict(minutes=10)),
     dict(id='mock_reconcile_fills', func='reconcile_kiwoom_fills_final',
          cron=dict(day_of_week='mon-fri', hour=20, minute=10)),
+    dict(id='mock_flow_exit_mark', func='mark_kiwoom_flow_exits',
+         cron=dict(day_of_week='mon-fri', hour=20, minute=35)),
     dict(id='mock_reconcile_fills_15m', func='reconcile_kiwoom_fills',
          cron=dict(day_of_week='mon-fri', hour='9-19', minute='*/15')),
 ]
