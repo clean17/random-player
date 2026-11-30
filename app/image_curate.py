@@ -196,6 +196,63 @@ def _embed_worker() -> None:
             return
 
 
+SHARP_CACHE_PATH = os.path.join(os.path.dirname(CACHE_PATH), 'refine_sharp.json')
+SHARP_SIDE = 1024      # 이보다 크면 긴 변을 이 크기로 줄여서 잰다(작은 이미지는 키우지 않는다 — 원래 해상도가 낮으면 흐리게 나오는 게 맞다)
+
+
+def _measure_sharp(path: str) -> Optional[float]:
+    """이미지 전체 선명도 = 회색조 라플라시안 분산(log). 클수록 선명. 읽기 실패는 None."""
+    import cv2
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            im.draft('L', (SHARP_SIDE, SHARP_SIDE))          # JPEG 는 줄여서 읽어 빠르다
+            g = im.convert('L')
+            w, h = g.size
+            k = SHARP_SIDE / max(w, h)
+            if k < 1:
+                g = g.resize((max(1, round(w * k)), max(1, round(h * k))), Image.BILINEAR)
+            a = np.asarray(g, dtype=np.float32)
+        return float(np.log1p(cv2.Laplacian(a, cv2.CV_32F).var()))
+    except Exception as e:  # noqa: BLE001
+        log.warning('sharp measure fail %s: %s', path, e)
+        return None
+
+
+def _sharp_scores(names: List[str]) -> np.ndarray:
+    """선명도 정렬용 값(2026-12-01 사용자 요청) — 이미지 전체의 라플라시안 분산(log). 파일 크기·mtime 이 같으면
+    캐시(refine_sharp.json)를 쓰고, 새로/바뀐 파일만 계산한다(처음엔 전체 — 병렬로 1~2분). 못 잰 이미지는 NaN."""
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        with open(SHARP_CACHE_PATH, 'r', encoding='utf-8') as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    todo, sig = [], {}
+    for nm in names:
+        try:
+            st = os.stat(os.path.join(REF_IMAGE_DIR, nm))
+        except OSError:
+            continue
+        sig[nm] = [st.st_size, st.st_mtime]
+        c = cache.get(nm)
+        if not c or c[0] != sig[nm][0] or c[1] != sig[nm][1]:
+            todo.append(nm)
+    if todo:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            vals = list(ex.map(lambda n: _measure_sharp(os.path.join(REF_IMAGE_DIR, n)), todo))
+        for nm, v in zip(todo, vals):
+            if v is not None:
+                cache[nm] = sig[nm] + [v]
+        os.makedirs(os.path.dirname(SHARP_CACHE_PATH), exist_ok=True)
+        tmp = SHARP_CACHE_PATH + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(cache, f, ensure_ascii=False)
+        os.replace(tmp, SHARP_CACHE_PATH)
+        log.info('sharp cache: %d건 계산', len(todo))
+    return np.array([cache[nm][2] if nm in cache and nm in sig else np.nan for nm in names], dtype=np.float64)
+
+
 # ── 점수 계산(캐시) ─────────────────────────────────────────────────────────
 def _compute() -> Dict:
     """현재 refine 최상위 이미지 기준 점수. 캐시·판정·refine 목록이 그대로면 재사용한다."""
@@ -234,8 +291,9 @@ def _compute() -> Dict:
     if clf is not None:
         model_prob = clf.predict_proba(X_all[ci])[:, 1]
     final = scoring.final_scores(sc['combined'], model_prob)
+    sharp = _sharp_scores(cur)
 
-    val = {'names': cur, 'aes': aes, 'sc': sc, 'model': model_prob, 'final': final,
+    val = {'names': cur, 'aes': aes, 'sc': sc, 'model': model_prob, 'final': final, 'sharp': sharp,
            'labels': labels, 'missing': missing,
            'n_remove': len(rm), 'n_keep': int(keep_mask.sum()),
            # image2 1차 분류(_screen_result)가 같은 모델을 읽기만 한다
@@ -378,6 +436,10 @@ def api_candidates():
     if req_order == 'random':
         order_name = 'random'
         order = np.random.permutation(len(st['final']))
+    elif req_order == 'sharp_asc':
+        # 선명도 낮은(흐린) 순 — 측정 못 한 이미지(NaN)는 맨 뒤 (2026-12-01 사용자 요청)
+        order_name = 'sharp_asc'
+        order = np.argsort(np.nan_to_num(st['sharp'], nan=np.inf), kind='stable')
     else:
         order_name = 'desc' if req_order == 'desc' else 'asc'
         order = np.argsort(st['final'] if order_name == 'desc' else -st['final'], kind='stable')
