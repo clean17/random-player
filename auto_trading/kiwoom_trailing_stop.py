@@ -903,7 +903,8 @@ def reconcile_fills(dry_run: bool = False, session_date: Optional[str] = None,
             f.write('\n'.join(out) + '\n')
         os.replace(tmp, TRADES_FILE)   # 원자적 교체 — 쓰다가 죽어도 원본이 남는다
     _reverse_unfilled_buys(reversed_buys)
-    _log.info(f'[정산:{KIWOOM_ENV}:{ACNT_NO}]\n{_fmt_settle_stats(stats)}')
+    # 2026-12-01 사용자 요청: 15분마다 찍히는 정산 요약은 로그에서 뺀다(오류·부분체결 경고는 위에서 그대로 찍힌다).
+    # _log.info(f'[정산:{KIWOOM_ENV}:{ACNT_NO}]\n{_fmt_settle_stats(stats)}')
     return stats
 
 
