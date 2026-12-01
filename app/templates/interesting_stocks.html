@@ -1002,6 +1002,19 @@
         </div>
         <p class="sch-muted" id="sch-uni-amt" style="margin:6px 0 0;"></p>
 
+        <h3 class="mystocks-subtitle">추천종목 점수 계산 (10개 조건)</h3>
+        <ul class="sch-notes" id="sch-score-steps"></ul>
+        <div class="table-scroller">
+            <table class="table" id="sch-score-conds">
+                <thead><tr><th>#</th><th>조건</th><th>피처</th><th>계산</th><th class="num">1점 주는 백분위 구간</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <h3 class="mystocks-subtitle">LGBM 예측 (국장·미장)</h3>
+        <ul class="sch-notes" id="sch-lgbm-common"></ul>
+        <div id="sch-lgbm-markets"></div>
+
         <h3 class="mystocks-subtitle">pkl 파일 구조 <small class="sch-muted" style="font-weight:400" id="sch-pkl-dir"></small></h3>
         <ul class="sch-notes" id="sch-pkl-notes"></ul>
         <div class="table-scroller">
@@ -4332,6 +4345,35 @@
             ? '오늘 행의 20일 평균 거래대금 분포: ' + u.amt_bins.map(b => `${b.label} ${Number(b.n).toLocaleString()}`).join(' · ')
               + (u.amt_median != null ? ` (중앙값 ${u.amt_median}억)` : '')
             : '';
+
+        // 추천종목 점수 계산
+        const sc = d.scoring || {};
+        document.getElementById('sch-score-steps').innerHTML = sc.error
+            ? `<li>${schEsc(sc.error)}</li>` : (sc.steps || []).map(n => `<li>${schEsc(n)}</li>`).join('');
+        document.querySelector('#sch-score-conds tbody').innerHTML = (sc.conditions || []).map((c, i) =>
+            `<tr><td>${i + 1}</td><td>${schEsc(c.desc)}</td><td><code>${schEsc(c.feat)}</code></td>`
+            + `<td>${schEsc(c.formula)}</td><td class="num">${c.lo}% ~ ${c.hi}%</td></tr>`).join('');
+
+        // LGBM 예측
+        const lg = d.lgbm || {};
+        document.getElementById('sch-lgbm-common').innerHTML = (lg.common || []).map(n => `<li>${schEsc(n)}</li>`).join('');
+        document.getElementById('sch-lgbm-markets').innerHTML = (lg.markets || []).map(m => {
+            const target = m.horizon != null
+                ? `${m.horizon}거래일 안에 +${m.threshold_pct}% 이상 오를 확률` : '';
+            const train = m.train_to ? `${m.train_from || '?'} ~ ${m.train_to}` : '';
+            const rows = [
+                ['실행', m.when], ['스크립트', 'AutoSales.py\\job\\' + m.script], ['대상 종목', m.universe],
+                ['예측 목표', target], ['선정 임계값(raw)', m.raw_threshold != null ? String(m.raw_threshold) : ''],
+                ['학습 데이터', train], ['검증 AUC', m.val_auc != null ? String(m.val_auc) : ''],
+                ['피처 수', m.n_features ? String(m.n_features) : ''], ['결과 파일', m.out],
+            ].filter(r => r[1]);
+            return `<h3 class="mystocks-subtitle" style="font-size:14px">${schEsc(m.title)}</h3>`
+                + (m.error ? `<p class="sch-muted">${schEsc(m.error)}</p>` : '')
+                + '<div class="table-scroller"><table class="table"><tbody>'
+                + rows.map(r => `<tr><th style="white-space:nowrap">${schEsc(r[0])}</th><td>${schEsc(r[1])}</td></tr>`).join('')
+                + '</tbody></table></div>'
+                + `<ul class="sch-notes">${(m.extra || []).map(n => `<li>${schEsc(n)}</li>`).join('')}</ul>`;
+        }).join('');
 
         // 데이터 파일
         const names = s => (s || '').split(',').map(x => x.trim()).filter(Boolean)

@@ -545,7 +545,116 @@ def build_scheduler_info() -> Dict:
         groups=GROUP_ORDER + ['설명 없음'],
         catalog_not_scheduled=[dict(func=f, title=JOB_INFO[f]['title']) for f in missing],
         pkl=pkl_overview(), data_files=DATA_FILES, universe=universe_overview(),
+        scoring=scoring_overview(), lgbm=lgbm_overview(),
     )
+
+
+# ── 추천종목 v2 점수 설명 (스케줄러 탭 '추천종목 점수 계산' 구역) ──────────────────────────
+# 구간·상수는 job/interest_stock_picks.py에서 그대로 읽는다. 여기엔 피처 계산식 설명만 둔다
+# (계산식은 AutoSales.py/universe_snapshot.py snapshot_features와 같아야 한다 — 바뀌면 같이 고칠 것).
+FEATURE_FORMULA = {
+    'atr_n': 'ATR14 ÷ 종가 (하루 평균 출렁임 크기)',
+    'vr5_20': '최근 5일 평균 진폭 ÷ 20일 평균 진폭',
+    'vr20_60': '20일 평균 진폭 ÷ 60일 평균 진폭',
+    'tv5_20': '최근 5일 평균 거래대금 ÷ 20일 평균 거래대금',
+    'tvr': '오늘 거래대금 ÷ 직전 5일 평균 거래대금',
+    'max_rx10': '최근 10일 중 (고가−저가) ÷ 전날 ATR14의 최댓값',
+    'hi60': '종가 ÷ 60일 최고가 (1이면 신고가)',
+    'upwick': '위꼬리 길이 ÷ 종가 = (고가 − max(시가, 종가)) ÷ 종가',
+    'spk20': '최근 20일 중 +5%↑ 오른 날 수',
+    'ma60_gap': '종가 ÷ 60일 이동평균 − 1 (%)',
+}
+
+
+def scoring_overview() -> Dict:
+    try:
+        from job import interest_stock_picks as ip
+    except Exception as e:
+        return dict(error='interest_stock_picks를 읽지 못했다: %s' % e)
+    conds = [dict(feat=f, lo=round(lo * 100), hi=round(hi * 100), desc=desc, formula=FEATURE_FORMULA.get(f, ''))
+             for f, lo, hi, desc in ip.CONDITIONS]
+    n = len(ip.CONDITIONS)
+    steps = [
+        '유니버스(위 구역) 안에서 종목마다 10개 피처를 계산한다(입력: universe_snapshot.json, 20분마다 갱신).',
+        '피처마다 그날 유니버스 안 백분위(0~100%%)를 매긴다. 백분위가 아래 표의 "적정 구간" 안이면 1점, 밖이면 0점. '
+        '합계 0~%d점, 별점 = 점수 ÷ 2 (★5.0 = %d개 모두 충족).' % (n, n),
+        '구간은 "높을수록 좋다"가 아니라 2년 백테스트에서 10일 뒤 시장 대비 수익이 좋았던 범위다. '
+        '예: 변동성은 너무 작아도(안 움직임) 너무 커도(이미 과열) 나빠서 중간 40~80%만 점수를 준다.',
+        '게이트(점수와 별개로 반드시 통과): 오늘 등락률 %g%% 이상 %g%% 미만 + 오늘 고저폭 < 전날 ATR14×%g '
+        '+ 최근 10일 최대 고저폭 < ATR14×%g (거래 폭발 종목 제외).' % (ip.CHG_MIN, ip.CHG_MAX, ip.EXPLODE_X, ip.EXPLODE_X),
+        '게이트 통과 + %d점(★%.1f)↑ 종목을 점수순으로 정렬(동점은 60일 고가에 더 가까운 순), 상위 %d개가 추천이다.'
+        % (ip.MIN_POINTS, ip.MIN_POINTS / 2, ip.MAX_N),
+        '등급: %d점↑ 적극매수, %d점↑ 매수. 외국인·기관 수급은 화면 참고용이고 점수·등급에는 넣지 않는다'
+        '(2년 수급 백필로 검증해도 개선 없음, 2026-11-29).' % (ip.STRONG_POINTS, ip.BUY_POINTS),
+        '%s:%s 회차가 그날 확정 목록이고 모의 계좌 fire가 15:21 동시호가에 이 목록을 산다. 이후 회차는 "정규장 마감 후 참고".'
+        % (ip.FREEZE_HHMM[:2], ip.FREEZE_HHMM[2:]),
+        '근거(2년 재현 2024-09~2026-11, 당일 종가 매수 → 10거래일 뒤 종가, 유니버스 평균 대비): 상위 8 평균 +1.1%p, '
+        '기간별 +1.4 / +1.1 / +0.2%p. 상세는 job/INTEREST_PICKS_V2.md.',
+    ]
+    return dict(conditions=conds, steps=steps)
+
+
+# ── LGBM 예측 설명 (스케줄러 탭 'LGBM 예측' 구역) ──────────────────────────────────────────
+# 모델 값(목표·기간·학습 기간·검증 AUC)은 data/models/*_meta.json, 임계값은 추론 스크립트의 RAW_THRESHOLD를
+# 매번 읽는다(스크립트는 import하면 바로 추론을 돌리므로 정규식으로만 읽는다).
+LGBM_FEATURE_GROUPS = ('이동평균 이격(5·10·20·60일), RSI·MACD·ADX·CCI·볼린저·얼티밋 오실레이터, '
+                       '수익률(1·3·5·10·20·60·120일), 20·60·252일 고점·저점 거리, 거래량 비율·추세, '
+                       '변동성 국면(ATR·볼린저 폭 수축), 캔들 모양(꼬리·몸통·종가 위치), 연속 상승일 등 44개')
+LGBM_MARKETS = [
+    dict(key='kr', title='국장 LGBM', meta='lgbm_global_meta.json', script='multi_kor_stocks_lgbm.py',
+         when='평일 17:30 예측, 18:30 차트 이어 그리기',
+         universe='종목 목록(DB /stocks/kor) 전체 중 종가 3,000원↑ · 최근 3일 평균 거래대금 20억↑ · 마지막 봉이 10일 이내',
+         extra=['단기 급등 제외: 3일 전 대비 +100%↑ 또는 5일 전 대비 +60%↑',
+                '트랙 A(매수 신호): raw 확률 ≥ 임계값인 종목 전부 → F:\\lgbm_stocks. 몇 주씩 0건인 날이 이어질 수 있다'
+                '(절대 임계값 설계라 시장 국면에 따라 신호가 몰리거나 끊긴다).',
+                '트랙 B(관찰, 매수 신호 아님): A가 0건인 날만 60일선 위 종목 중 (raw 백분위 − 변동성 백분위) 상위 2개 → '
+                'F:\\lgbm_stocks_watch. 실측 건당 +0.4%, 상승확률 45.9%라 참고용이다.',
+                '오늘 신호가 없으면 이유(최고 점수와 임계값 차이, 국면)를 F:\\lgbm_stocks\\_status_kr.json에 남겨 갤러리에 표시한다.'],
+         out='F:\\lgbm_stocks\\{YYYYMMDD} 종목 [코드].webp + .json (갤러리 /image/lgbm-stocks/kr)'),
+    dict(key='us', title='미장 LGBM', meta='lgbm_global_us_meta.json', script='multi_us_stocks_lgbm.py',
+         when='평일 14:30 예측(전날 밤 미국 장 마감 데이터), 15:30 차트 이어 그리기',
+         universe='나스닥 상장 종목 중 종가 $10↑ · 최근 3일 평균 거래대금 $50M↑ · 시가총액 $10B↑ (대형 우량주 위주)',
+         extra=['단기 급등 제외: 3일 전 대비 +100%↑ 또는 5일 전 대비 +60%↑',
+                '모델도 이 우량주 유니버스로만 학습했다 — 소형주까지 넣고 학습하면 변동성 큰 소형주 패턴을 배워 대형주에 안 맞았다.',
+                'raw 확률 ≥ 임계값인 종목 전부를 신호로 저장한다(관찰 트랙 없음).'],
+         out='F:\\lgbm_stocks_us\\{YYYYMMDD} 종목 [티커].webp + .json (갤러리 /image/lgbm-stocks/us)'),
+]
+
+
+def lgbm_overview() -> Dict:
+    import json
+    common = [
+        '종목마다 따로 학습하지 않는다. 전 종목 데이터를 모아 학습한 공용 LightGBM 이진분류 모델 1개를 시장별로 쓴다'
+        '(학습: AutoSales.py/job/train_global_lgbm.py, 스케줄 없이 수동 실행 — 재학습 시점은 아래 "학습 데이터 끝").',
+        '목표: "앞으로 N거래일 안에 종가가 X% 이상 오른 적이 있나"(예/아니오). 모델은 그 확률(raw)을 낸다.',
+        '입력 피처: ' + LGBM_FEATURE_GROUPS + '. 국장·미장 피처 구성이 같다. 추천종목 v2와 달리 수급·업종은 안 쓴다.',
+        '선정은 raw 확률로 하고(임계값 = 하루 몇 개가 나오도록 최근 구간에서 정한 값), 화면에 보이는 확률은 '
+        '검증 구간으로 맞춘 보정값(isotonic, 최대 95%)이다 — raw 그대로는 실제 적중률과 달라서.',
+        '예측 다음 단계 잡이 차트를 신호일 이후 N거래일까지 최신 pkl로 이어 그려, 실제로 올랐는지 갤러리에서 바로 확인할 수 있다.',
+        '자동매매와 연결돼 있지 않다(실전 v8·모의 fire 모두 이 신호를 쓰지 않는다). 참고용 갤러리다.',
+    ]
+    markets = []
+    for m in LGBM_MARKETS:
+        d = dict(m)
+        try:
+            with open(os.path.join(AS, 'data', 'models', m['meta']), encoding='utf-8') as f:
+                meta = json.load(f)
+            d['horizon'] = meta.get('horizon')
+            d['threshold_pct'] = meta.get('threshold_pct')
+            d['train_from'] = meta.get('min_date')
+            d['train_to'] = str(meta.get('train_max_date') or '')[:10]
+            d['val_auc'] = round(float(meta['val_auc']), 3) if meta.get('val_auc') is not None else None
+            d['n_features'] = len(meta.get('feature_cols') or [])
+        except Exception as e:
+            d['error'] = '모델 메타를 읽지 못했다: %s' % e
+        try:
+            with open(os.path.join(AS, 'job', m['script']), encoding='utf-8') as f:
+                mm = re.search(r'^RAW_THRESHOLD\s*=\s*([0-9.]+)', f.read(), re.M)
+            d['raw_threshold'] = float(mm.group(1)) if mm else None
+        except Exception:
+            d['raw_threshold'] = None
+        markets.append(d)
+    return dict(common=common, markets=markets)
 
 
 # 추천종목 v2 유니버스 설명(스케줄러 탭 '추천종목 유니버스' 구역). 수치는 최신 스냅샷에서 매번 다시 센다.
