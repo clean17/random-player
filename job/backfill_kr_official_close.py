@@ -367,6 +367,9 @@ def do_minute_fetch(codes: List[str], since: str, until: str):
         with open(MINUTE_CACHE_CSV, newline='', encoding='utf-8') as f:
             done = {r['code'].zfill(6) for r in csv.DictReader(f) if since <= r['date'] <= until}
     todo = [c for c in codes if c not in done]
+    # 2026-12-01: 429 재시도 경고를 줄마다 찍지 않고 개수로만 센다(20:40 잡 로그가 수백 줄로 뒤덮였음) — 진행·완료 줄에 합쳐 출력
+    from auto_trading import kiwoom_api as _ka
+    _ka.QUIET_429, _ka.RATE_429_COUNT = True, 0
     print(f'분봉({TIC_SCOPE}분) 조회 {since}~{until}: 대상 {len(todo)}종목 (이미 캐시에 있음 {len(codes) - len(todo)})', flush=True)
     new_file = not os.path.exists(MINUTE_CACHE_CSV)
     n_ok = n_none = n_err = n_rows = 0
@@ -392,8 +395,9 @@ def do_minute_fetch(codes: List[str], since: str, until: str):
             if k % 200 == 0:
                 el = time.time() - t0
                 print(f'  {k}/{len(todo)} (성공 {n_ok}, 봉없음 {n_none}, 실패 {n_err}, 행 {n_rows}) 경과 {el / 60:.0f}분, '
-                      f'남은 예상 {el / k * (len(todo) - k) / 60:.0f}분', flush=True)
-    print(f'분봉 조회 완료: 성공 {n_ok} / 봉없음 {n_none} / 실패 {n_err}, 행 {n_rows} → {MINUTE_CACHE_CSV}')
+                      f'남은 예상 {el / k * (len(todo) - k) / 60:.0f}분, 429 재시도 {_ka.RATE_429_COUNT}회', flush=True)
+    print(f'분봉 조회 완료: 성공 {n_ok} / 봉없음 {n_none} / 실패 {n_err}, 행 {n_rows}, 429 재시도 {_ka.RATE_429_COUNT}회, '
+          f'{(time.time() - t0) / 60:.0f}분 → {MINUTE_CACHE_CSV}')
 
 
 def do_minute_apply(codes: Optional[List[str]], since: str, dry: bool):

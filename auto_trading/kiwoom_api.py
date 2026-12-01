@@ -500,6 +500,13 @@ def _is_invalid_token_response(resp) -> bool:
     return data.get('return_code') not in (0, None) and '인증' in str(data.get('return_msg', ''))
 
 
+# 2026-12-01: 전 종목 대량 조회(job/backfill_kr_official_close.py 20:40 분봉 수집, 약 2,900회)가 모의 서버 한도에 걸려
+# '429 rate limit ... 재시도' 줄을 30분 넘게 수백 줄 찍었다. 그런 스크립트만 True로 켜서 줄 대신 RATE_429_COUNT로 센다.
+# 자동매매 프로세스는 False(기본) 그대로 — 실매매 중 429는 계속 한 줄씩 보여야 한다.
+QUIET_429 = False
+RATE_429_COUNT = 0
+
+
 def _call_raw(api_id: str, endpoint: str, body: dict,
               cont_yn: str = 'N', next_key: str = '', _max_429_retries: int = 3,
               env: Optional[str] = None):
@@ -529,6 +536,11 @@ def _call_raw(api_id: str, endpoint: str, body: dict,
 
         if resp.status_code == 429 and attempt < _max_429_retries:
             wait_s = 0.5 * (attempt + 1)
+            if QUIET_429:   # 대량 조회 스크립트는 줄마다 찍지 않고 개수만 센다(아래 QUIET_429 주석)
+                global RATE_429_COUNT
+                RATE_429_COUNT += 1
+                time.sleep(wait_s)
+                continue
             ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S,%f')[:-3]  # 밀리초 포함 (2026-09-03: time.strftime엔 밀리초가 없어서 누락돼 있었다)
             # 2026-10-09: env 표기 추가 — run_mock.py가 같은 콘솔에 찍어서 실전/모의 구분이 안 됐다
             print(f'{ts} [WARN] 429 rate limit ({api_id}, {(env or KIWOOM_ENV).upper()}), '
