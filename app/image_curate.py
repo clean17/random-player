@@ -464,6 +464,23 @@ def api_candidates():
                     'total': len(st['names']), 'missing': st['missing'], 'cache_ver': _cache_ver()})
 
 
+@curate_bp.route('/api/ai-reconfirm', methods=['POST'])
+@login_required
+def api_ai_reconfirm():
+    """{name} — 이미지 하나를 '원본으로 되돌리기 → AI로 확정'(크기 유지). 화면이 카드마다 차례로 부른다(건당 5~10초)."""
+    if hasattr(current_user, 'username') and current_user.username == settings['GUEST_USERNAME']:
+        return jsonify({'error': 'forbidden'}), 403
+    name = os.path.basename((request.get_json(silent=True) or {}).get('name') or '')
+    if not name:
+        return jsonify({'error': 'invalid name'}), 400
+    r = image_mod.ai_reconfirm_full('refine', name)
+    if r.get('ok'):
+        log.info('curate ai-reconfirm %s -> %s', name, r['size'])
+    else:
+        log.warning('curate ai-reconfirm skip %s: %s', name, r.get('note'))
+    return jsonify(r)
+
+
 # ── 전체 재평가 회차 (2026-11-04 사용자 요청) ────────────────────────────────
 # 1회차를 느슨하게 판정해서, 모델·판정은 그대로 두고 refine 전체를 다시 훑는다. 회차 중엔 후보 탭이 예전 '유지'
 # 이미지도 보여 주고, 회차 시작 뒤에 확정(ts 갱신)한 이미지만 뺀다. 확정은 평소와 같이 판정을 기록한다

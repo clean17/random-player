@@ -1119,6 +1119,17 @@ def crop_image():
         resp.headers['Cache-Control'] = 'no-store'
         return resp
 
+    ver, err = _commit_crop(dir_, filename, base, src, img, icc, fmt, used_box, orig_size, unit, out_w, out_h, meta, rotate)
+    if err:
+        return jsonify({'status': 'error', 'message': err}), 409
+    return jsonify({'status': 'success', 'v': ver, 'size': [out_w, out_h], 'box': list(used_box),
+                    'original_size': list(orig_size), 'has_origin': True,
+                    'ai_used': meta.get('ai_used', False), 'ai_note': meta.get('ai_note')})
+
+
+def _commit_crop(dir_, filename, base, src, img, icc, fmt, used_box, orig_size, unit, out_w, out_h, meta, rotate=0):
+    """렌더한 결과 img 를 src 에 저장하고 부수 처리(최초 원본 백업·썸네일·자르기 기록·AI 표시·편집 버전·임베딩 예약).
+    crop_image 와 curate 의 '전체 AI 확정'(ai_reconfirm_full)이 같이 쓴다. (ver, None) 또는 (None, 오류 메시지)."""
     rel = os.path.relpath(src, os.path.realpath(base)).replace(os.sep, '/')
     st = os.stat(src)
     with _timed('backup'):
@@ -1142,7 +1153,7 @@ def crop_image():
                         os.remove(tmp)
                     except OSError:
                         pass
-                    return jsonify({'status': 'error', 'message': '파일이 사용 중이라 저장하지 못했어요. 잠시 후 다시 시도해 주세요'}), 409
+                    return None, '파일이 사용 중이라 저장하지 못했어요. 잠시 후 다시 시도해 주세요'
                 time.sleep(0.3)
         os.utime(src, (st.st_atime, st.st_mtime))   # 원본 수정시각 유지 → 갤러리 순서 그대로
     with _timed('thumb'):
@@ -1162,9 +1173,69 @@ def crop_image():
     ver = _bump_edit_version(dir_, filename)
     if dir_ == 'refine':
         _schedule_curate_embed()
-    return jsonify({'status': 'success', 'v': ver, 'size': [out_w, out_h], 'box': list(used_box),
-                    'original_size': list(orig_size), 'has_origin': True,
-                    'ai_used': meta.get('ai_used', False), 'ai_note': meta.get('ai_note')})
+    return ver, None
+
+
+def ai_reconfirm_full(dir_, filename):
+    """curate '전체 AI 확정' — 자르기 화면에서 '원본으로 되돌리기' → 'AI로 확정'을 차례로 누른 효과를 이미지 크기를
+    바꾸지 않고 낸다(2026-12-01 사용자 요청). 지금 파일 크기(cw×ch)가 결과 크기다.
+    - 원본 백업이 있고 마지막 확정 틀(원본 좌표)이 있으면 그 틀을 원본에서 다시 잘라 AI 로 만든다(= 되돌리기 후 이전 틀 복원 + AI 확정).
+      틀 기록이 없으면 원본 전체를 쓰되, 가로세로 비율이 지금과 1% 넘게 다르면 크기를 지킬 수 없어 건드리지 않는다.
+    - 백업이 없으면(한 번도 안 자른 이미지) 지금 이미지 전체를 같은 크기로 AI 처리한다.
+    AI 가 실제로 못 돌았으면(시간 초과·실패) 아무것도 바꾸지 않는다 — 렌더를 먼저 하고 성공했을 때만 복원·저장한다.
+    돌려주는 값: {'ok': bool, 'v': 버전, 'size': [w, h], 'note': 사유}"""
+    from PIL import Image, ImageOps
+    try:
+        base, src, rel, backup = _crop_paths(dir_, filename)
+    except ValueError:
+        return {'ok': False, 'note': 'invalid dir/filename'}
+    fmt = _CROP_FORMATS.get(os.path.splitext(src)[1].lower())
+    if fmt is None or not os.path.isfile(src):
+        return {'ok': False, 'note': '지원하지 않는 형식이거나 파일이 없어요'}
+
+    def _size(path):
+        with Image.open(path) as im:
+            return ImageOps.exif_transpose(im).size
+
+    cw, ch = _size(src)
+    has_backup = os.path.isfile(backup)
+    _adopt_moved_history(dir_, filename)
+    last = _crop_history.get(f'{dir_}/{filename}')
+    render_src = backup if has_backup else src
+    if has_backup:
+        ow, oh = _size(backup)
+        if last and last.get('box') and last['box'][2] > 0 and last['box'][3] > 0:
+            box = tuple(float(v) for v in last['box'])
+        elif abs(ow / oh - cw / ch) / (cw / ch) <= 0.01:
+            box = (0.0, 0.0, float(ow), float(oh))
+        else:
+            return {'ok': False, 'note': '이전 틀 기록이 없고 원본 비율이 달라 크기를 유지할 수 없어요'}
+    else:
+        box = (0.0, 0.0, float(cw), float(ch))
+
+    meta = {}
+    with _timed('render'):
+        img, icc, used_box, orig_size = _render_crop(render_src, box, cw, ch, ai=True, meta=meta)
+    if not meta.get('ai_used'):
+        return {'ok': False, 'note': 'AI 처리 실패 — ' + str(meta.get('ai_note') or '사유 없음')}
+
+    if has_backup:                              # 원본으로 되돌리기(crop_restore 와 같은 처리) — 곧바로 결과로 덮어쓴다
+        for attempt in range(5):
+            try:
+                os.replace(backup, src)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    return {'ok': False, 'note': '파일이 사용 중이라 되돌리지 못했어요'}
+                time.sleep(0.3)
+        _crop_history.pop(f'{dir_}/{filename}', None)
+        if _ai_marks.pop(f'{dir_}/{filename}', None) is not None:
+            _save_ai_marks()
+    ver, err = _commit_crop(dir_, filename, base, src, img, icc, fmt, used_box, orig_size,
+                            max(1, round(cw / CROP_RATIO[0])), cw, ch, meta)
+    if err:
+        return {'ok': False, 'note': err}
+    return {'ok': True, 'v': ver, 'size': [cw, ch], 'note': None}
 
 
 def _rebuild_thumb(base, rel, src):
