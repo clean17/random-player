@@ -101,8 +101,12 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 #crop-modal .crop-label{position:fixed;bottom:20px;left:16px;z-index:5;color:#fff;font-size:13px;font-family:monospace;pointer-events:auto;cursor:copy;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:4px;max-width:calc(100% - 140px);word-break:break-all}
 #crop-modal .crop-label:empty{display:none}
 /* AI(Real-ESRGAN)로 확정한 이미지 표시(2026-11-28) — 좌상단, 'AI로 확정' 버튼과 같은 보라색. 갤러리(image_list_masonry.html)와 동일 */
-#crop-modal .crop-ai-badge{position:fixed;top:16px;left:16px;z-index:5;display:none;padding:4px 10px;border-radius:999px;background:#7a4dff;color:#fff;font-size:13px;font-weight:600;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+/* 크기는 메인 화면 카드 배지(.c .badge)와 같게 — padding 3px 12px · 15px(2026-12-01 사용자 요청) */
+#crop-modal .crop-ai-badge{position:fixed;top:16px;left:16px;z-index:5;display:none;padding:3px 12px;border-radius:999px;background:#7a4dff;color:#fff;font-size:15px;font-weight:600;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 #crop-modal .crop-ai-badge.on{display:block}
+/* 유지/제외 전환 버튼 — 현재 판정을 카드 배지와 같은 색으로(유지=초록, 제외=빨강, 2026-12-01) */
+#crop-modal .crop-bar button.crop-mark-btn.keep{background:var(--keep);border-color:var(--keep)}
+#crop-modal .crop-bar button.crop-mark-btn.rm{background:var(--rm);border-color:var(--rm)}
 #crop-modal .crop-bar button{width:100%;height:42px;padding:0 10px;border-radius:8px;border:1px solid #6e6e6e;background:#3d3d3d;color:#fff;font-size:15px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #crop-modal .crop-bar button.primary{background:#2f88ff;border-color:#2f88ff}
 #crop-modal .crop-bar button.ai{background:#7a4dff;border-color:#7a4dff}
@@ -140,7 +144,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 #crop-modal .crop-nav{display:none}
 #crop-modal .crop-index{top:20px;bottom:auto!important;right:64px}
 #crop-modal .crop-label{top:20px;bottom:auto;max-width:calc(100% - 170px)!important}
-#crop-modal .crop-ai-badge{top:64px;font-size:11px;padding:3px 8px}
+#crop-modal .crop-ai-badge{top:64px}
 #crop-modal .crop-stage{margin-top:56px}   /* 편집 영역을 위 파일명·순번·닫기 줄 아래에서 시작(2026-11-05) */
 }
 </style>
@@ -187,6 +191,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
         <button type="button" id="crop-rotate-btn" disabled title="시계 방향 90° (R) · 반시계 Shift+R">회전 ↻</button>
         <button type="button" class="crop-origin-toggle" id="crop-origin-toggle" style="visibility:hidden;" title="원본/현재 전환 (O)">원본 보기</button>
         <button type="button" id="crop-restore-btn" style="visibility:hidden;" title="백스페이스">원본으로 되돌리기</button>
+        <button type="button" class="crop-mark-btn" id="crop-mark-btn" style="display:none;" title="현재 판정(초록=유지, 빨강=제외) — 누르면 반대로 바뀝니다(카드를 누른 것과 같음) (↑)">유지</button>
       </div>
     </div>
   </div>
@@ -759,9 +764,20 @@ const cropEditor = (function () {
     return {dir: DIR, filename: st.name, box: {x: d.x, y: d.y, w: d.width, h: d.height}, unit: outUnit(), preview: false, ai: !!ai,
             rotate: st.rot || 0};   // box 는 돌린 이미지 기준
   }
+  // 유지/제외 전환 버튼(2026-12-01) — 현재 판정을 색·글자로 보여 준다. 후보·중복 탭에서만(보관함 탭의 판정은 '복원' 선택이라 해당 없음)
+  const markBtn = $('#crop-mark-btn');
+  function updateMark() {
+    const s = st ? state[st.name] : '';
+    const on = (tab === 'cand' || tab === 'dup') && (s === 'keep' || s === 'rm');
+    markBtn.className = 'crop-mark-btn' + (on ? ' ' + s : '');
+    markBtn.style.display = on ? '' : 'none';
+    markBtn.textContent = s === 'rm' ? '제외' : '유지';
+  }
+  markBtn.onclick = () => { if (st && st.item && st.item.onclick) { st.item.onclick(); updateMark(); } };   // 카드 클릭과 같은 전환·집계
   function updateIndex() {
-    if (!st) { indexEl.textContent = ''; labelEl.textContent = ''; return; }
+    if (!st) { indexEl.textContent = ''; labelEl.textContent = ''; markBtn.style.display = 'none'; return; }
     labelEl.textContent = st.name;
+    updateMark();
     const list = cards(), pos = list.indexOf(st.item);
     indexEl.textContent = `${pos >= 0 ? pos + 1 : '-'} / ${list.length}`;
   }
@@ -1039,7 +1055,8 @@ const cropEditor = (function () {
         e.preventDefault();
         if (!e.repeat && !restoreBtn.disabled && restoreBtn.style.visibility === 'visible') restoreBtn.click();
         break;
-      case 'ArrowUp': case 'ArrowDown': e.preventDefault(); break;
+      case 'ArrowUp': e.preventDefault(); if (!e.repeat && markBtn.style.display !== 'none') markBtn.click(); break;   // 유지/제외 전환 버튼(2026-12-01)
+      case 'ArrowDown': e.preventDefault(); break;
     }
   }, true);
 
