@@ -135,7 +135,8 @@ JOB_INFO: Dict[str, Dict] = {
         group='관심·추천', title='추천종목 v2 생성',
         script=RP + r'\job\interest_stock_picks.py',
         what='전 종목 스냅샷으로 10개 조건 점수를 매겨 6점(★3.0)↑ 상위 8개를 고르고, 외국인·기관 수급과 뉴스를 붙인다. '
-             '스냅샷이 60분보다 오래되면 만들지 않는다. 화면은 15:20 회차를 그날 확정 목록으로 보여준다.',
+             '스냅샷이 60분보다 오래되면 만들지 않는다. 화면은 15:20 회차를 그날 확정 목록으로 보여준다. '
+             '점수를 매기는 모집단(유니버스)은 아래 "추천종목 유니버스" 구역 참고.',
         reads=[_SNAP, AS + r'\data\investor_flow.pkl', '키움 ka10059 (최대 10종목)', '토스 뉴스'],
         writes=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json']),
     'recalibrate_v1_filters': dict(
@@ -543,8 +544,61 @@ def build_scheduler_info() -> Dict:
         generated_at=now.strftime('%Y-%m-%d %H:%M:%S'), live=live, jobs=rows,
         groups=GROUP_ORDER + ['설명 없음'],
         catalog_not_scheduled=[dict(func=f, title=JOB_INFO[f]['title']) for f in missing],
-        pkl=pkl_overview(), data_files=DATA_FILES,
+        pkl=pkl_overview(), data_files=DATA_FILES, universe=universe_overview(),
     )
+
+
+# 추천종목 v2 유니버스 설명(스케줄러 탭 '추천종목 유니버스' 구역). 수치는 최신 스냅샷에서 매번 다시 센다.
+UNIVERSE_MIN_ROWS = 150   # AutoSales.py/universe_snapshot.py MIN_ROWS와 같아야 한다(바꾸면 같이 고칠 것)
+UNIVERSE_NOTES = [
+    '추천종목 v2가 점수를 매기는 모집단이다. 10개 조건의 백분위(예: 변동성 40~80% 구간)도 이 안에서 매긴다.',
+    '출발점은 2_finding(v1 관심종목 탐색, 20분마다)이 도는 국내 상장 종목 목록(DB /stocks/kor, 코스피+코스닥 약 2,670)이다. '
+    '2_finding이 종목마다 오늘 캔들을 pkl에 쓰면서 universe_snapshot.json에 피처를 남긴다.',
+    '스냅샷에서 빠지는 종목: pkl 이력 %d거래일 미만(신규 상장), 오늘 거래량 0(거래정지 — 거래량 0인 날을 빼고 계산해 오늘 행이 안 생긴다).'
+    % UNIVERSE_MIN_ROWS,
+    '유니버스 = 스냅샷의 오늘 행 중 종가 1,000원↑ 그리고 최근 20거래일 평균 거래대금(종가×거래량, 애프터마켓 포함) 30억↑.',
+    '크기는 시장 거래가 활발할수록 커진다. 2년(2024-09~2026-11) 하루 평균 약 620, 많을 때(2026-05) 약 910, '
+    '적을 때(2026-11) 약 470. 대부분이 거래대금 조건에서 빠진다(20일 평균 거래대금 중앙값이 몇억 원 수준).',
+    '로그 "관심종목 추천(v2) 생성: 유니버스 N -> 게이트 -> 6점↑ -> 최종"의 첫 숫자가 이 크기다. '
+    '게이트 = 오늘 등락 4~12% + 거래 폭발(범위·10일 최대 4배↑) 아님.',
+]
+
+
+def universe_overview() -> Dict:
+    """최신 universe_snapshot.json으로 오늘 유니버스를 단계별로 센다. 실패하면 설명만 돌려준다."""
+    import json
+    out = dict(notes=UNIVERSE_NOTES, snapshot=_SNAP)
+    try:
+        from job.interest_stock_picks import UNIVERSE_MIN_CLOSE as min_close, UNIVERSE_MIN_AMT20 as min_amt
+    except Exception:
+        min_close, min_amt = 1000, 3_000_000_000
+    out['min_close'], out['min_amt20'] = min_close, min_amt
+    try:
+        with open(_SNAP, encoding='utf-8') as f:
+            snap = json.load(f)
+        rows = snap.get('rows') or []
+        dates = [r.get('date') for r in rows if r.get('date')]
+        today = max(dates) if dates else None
+        t = [r for r in rows if r.get('date') == today]
+        close_ok = [r for r in t if (r.get('close') or 0) >= min_close]
+        uni = [r for r in close_ok if (r.get('amt20') or 0) >= min_amt]
+        out['generated_at'] = snap.get('generated_at')
+        out['date'] = today
+        out['steps'] = [
+            dict(label='스냅샷 전체 행', n=len(rows), note='오늘 행이 없는 종목(거래정지 등)은 마지막 거래일 행이 남아 있다'),
+            dict(label='오늘(%s) 행' % today, n=len(t), note='이력 %d거래일↑, 오늘 거래가 있는 종목' % UNIVERSE_MIN_ROWS),
+            dict(label='종가 %s원↑' % format(min_close, ','), n=len(close_ok), note='%d종목 제외' % (len(t) - len(close_ok))),
+            dict(label='20일 평균 거래대금 %d억↑ = 유니버스' % (min_amt // 100_000_000), n=len(uni),
+                 note='%d종목 제외' % (len(close_ok) - len(uni))),
+        ]
+        bins = [(0, 5), (5, 10), (10, 30), (30, 100), (100, None)]
+        amts = sorted((r.get('amt20') or 0) / 1e8 for r in t)
+        out['amt_bins'] = [dict(label=('%d억↑' % lo) if hi is None else ('%d~%d억' % (lo, hi)),
+                                n=sum(1 for a in amts if a >= lo and (hi is None or a < hi))) for lo, hi in bins]
+        out['amt_median'] = round(amts[len(amts) // 2], 1) if amts else None
+    except Exception as e:
+        out['error'] = '스냅샷을 읽지 못했다: %s' % e
+    return out
 
 
 def pkl_overview(sample_code: str = '005930') -> Dict:
