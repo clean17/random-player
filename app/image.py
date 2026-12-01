@@ -1183,6 +1183,7 @@ def ai_reconfirm_full(dir_, filename):
       틀 기록이 없으면 원본 전체를 쓰되, 가로세로 비율이 지금과 1% 넘게 다르면 크기를 지킬 수 없어 건드리지 않는다.
     - 백업이 없으면(한 번도 안 자른 이미지) 지금 이미지 전체를 같은 크기로 AI 처리한다.
     AI 가 실제로 못 돌았으면(시간 초과·실패) 아무것도 바꾸지 않는다 — 렌더를 먼저 하고 성공했을 때만 복원·저장한다.
+    이미 AI 확정 표시(_ai_marks — 편집 창 'AI 업스케일' 배지)가 있으면 건드리지 않고 {'ok': False, 'skipped': True}.
     돌려주는 값: {'ok': bool, 'v': 버전, 'size': [w, h], 'note': 사유}"""
     from PIL import Image, ImageOps
     try:
@@ -1197,9 +1198,11 @@ def ai_reconfirm_full(dir_, filename):
         with Image.open(path) as im:
             return ImageOps.exif_transpose(im).size
 
+    _adopt_moved_history(dir_, filename)
+    if f'{dir_}/{filename}' in _ai_marks:       # 'AI 업스케일' 배지(crop_info 의 ai)가 붙은 이미지는 건너뛴다(2026-12-01 사용자 요청)
+        return {'ok': False, 'skipped': True, 'note': '이미 AI 확정된 이미지(AI 배지)'}
     cw, ch = _size(src)
     has_backup = os.path.isfile(backup)
-    _adopt_moved_history(dir_, filename)
     last = _crop_history.get(f'{dir_}/{filename}')
     render_src = backup if has_backup else src
     if has_backup:

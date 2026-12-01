@@ -163,7 +163,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 <div class="bar">
   <span class="cnt" id="cnt"></span>
   <span class="nav"><button class="sub" id="nav-prev" title="이전 (← ↑ PageUp)">‹ 이전</button> <button class="sub" id="nav-next" title="다음 (→ ↓ PageDown)">다음 ›</button></span>
-  <span><button class="sub" id="aiall" style="display:none" title="화면의 제거 표시 안 한 이미지마다 원본으로 되돌린 뒤 AI로 확정(이미지 크기 유지)">전체 AI 확정</button> <button class="sub" id="flip" style="display:none">전체 반전</button> <button class="sub" id="selall" style="display:none">전체 선택</button> <button class="sub" id="go2" style="display:none" disabled>refine 으로 복원</button> <button id="go" disabled>확정</button></span>
+  <span><button class="sub" id="aiall" style="display:none" title="화면의 제거 표시 안 한 이미지마다 원본으로 되돌린 뒤 AI로 확정(이미지 크기 유지, AI 배지 있는 이미지는 제외)">전체 AI 확정</button> <button class="sub" id="flip" style="display:none">전체 반전</button> <button class="sub" id="selall" style="display:none">전체 선택</button> <button class="sub" id="go2" style="display:none" disabled>refine 으로 복원</button> <button id="go" disabled>확정</button></span>
 </div>
 <div id="viewer"><img alt=""><button type="button" class="crop-x" id="viewer-x-btn" title="닫기 (Esc)"><i class="fas fa-times"></i></button><button type="button" class="crop-open" title="자르기 (C)">✂ 자르기</button><button type="button" class="vnav prev" title="이전 (← ↑ PageUp)">‹</button><button type="button" class="vnav next" title="다음 (→ ↓ PageDown)">›</button><div class="cap"></div></div>
 <div id="crop-modal" aria-hidden="true">
@@ -426,9 +426,9 @@ $('#aiall').onclick = async () => {
   if (!cards.length) { toast('대상 이미지가 없어요'); return; }
   if (!confirm(`제거 표시하지 않은 ${cards.length}장을 원본으로 되돌린 뒤 AI로 확정합니다.
 ` +
-               `이미지 크기는 그대로이며, 건당 5~10초(약 ${Math.ceil(cards.length * 7.5 / 60)}분) 걸립니다. 진행할까요?`)) return;
+               `이미지 크기는 그대로이고, 이미 AI 배지가 붙은 이미지는 건너뜁니다. 건당 5~10초(약 ${Math.ceil(cards.length * 7.5 / 60)}분) 걸립니다. 진행할까요?`)) return;
   aiAllRun = true; aiAllStop = false;
-  let ok = 0, skip = 0, i = 0;
+  let ok = 0, skip = 0, already = 0, i = 0;
   for (const d of cards) {
     if (aiAllStop) break;
     i++; btn.textContent = `중단 (${i}/${cards.length})`;
@@ -438,12 +438,13 @@ $('#aiall').onclick = async () => {
       if (j.ok) {
         ok++; vers[nm] = j.v;
         const im = d.querySelector('img'); if (im) im.src = imgUrl(nm, d.dataset.sub);
-      } else { skip++; console.warn('ai-reconfirm skip', nm, j.note); }
+      } else if (j.skipped) { already++; }
+      else { skip++; console.warn('ai-reconfirm skip', nm, j.note); }
     } catch (e) { skip++; console.warn('ai-reconfirm fail', nm, e); }
   }
   aiAllRun = false; btn.textContent = '전체 AI 확정';
   if (ok) kickEmbed();
-  toast(`전체 AI 확정 — 완료 ${ok}장${skip ? ` · 건너뜀 ${skip}장(콘솔 참고)` : ''}${aiAllStop ? ' · 중단됨' : ''}`, 6000);
+  toast(`전체 AI 확정 — 완료 ${ok}장${skip ? ` · 건너뜀 ${skip}장(콘솔 참고)` : ''}${already ? ` · AI 배지 있어 제외 ${already}장` : ''}${aiAllStop ? ' · 중단됨' : ''}`, 6000);
 };
 
 async function load() {
