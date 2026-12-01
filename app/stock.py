@@ -331,6 +331,115 @@ def get_predict_stocks_data():
     return jsonify(rows)
 
 
+# 2026-12-02: 추천종목 탭 'AI 선정 종목' 표 — 국장 LGBM 매수 신호(트랙 A, F:\lgbm_stocks) 중 기준일에
+# 아직 보유 기간(신호일 다음 거래일부터 horizon=10거래일) 안에 있는 종목. 관찰 목록(트랙 B)은 매수 신호가
+# 아니라서 넣지 않는다. 가격은 정규장 종가 — 9/14 이후 pkl 종가는 20:00 애프터마켓 마지막 체결가라서
+# (AutoSales.py utils.PRESERVE_COLS 주석). 1순위 kr_regular_session.csv의 reg_close, 2순위 종가 × 정규장종가비율,
+# 둘 다 없는 날(오늘 장중 등)은 pkl 종가 그대로.
+# 목표 도달은 모델 라벨과 같이 '종가가 신호가 × (1+목표%) 이상인 날이 있었나'로 본다(고가 아님).
+_KR_REG_SESSION_CSV = r"C:\my-project\AutoSales.py\data\kr_regular_session.csv"
+_kr_reg_close_cache = {"mtime": None, "map": {}}
+
+
+def _kr_reg_close_map():
+    """(종목코드, 날짜) → 정규장 종가. job/backfill_kr_official_close.py가 키움 분봉으로 채우는 캐시.
+    pkl의 정규장종가비율은 백필 뒤에 pkl 종가가 다시 수집되면 어긋난다(078350 2026-12-01: 정규장 21,500,
+    백필 때 종가 22,100 → 비율 0.9729, 이후 종가 22,000으로 재수집 → 22,000 × 0.9729 = 21,403).
+    그래서 이 캐시 값을 먼저 쓰고, 없는 날만 비율로 계산한다. 파일이 바뀔 때만 다시 읽는다."""
+    try:
+        mtime = os.path.getmtime(_KR_REG_SESSION_CSV)
+    except OSError:
+        return {}
+    if _kr_reg_close_cache["mtime"] != mtime:
+        try:
+            df = pd.read_csv(_KR_REG_SESSION_CSV, usecols=["code", "date", "reg_close"], dtype={"code": str})
+            df = df[pd.to_numeric(df["reg_close"], errors="coerce") > 0]
+            _kr_reg_close_cache["map"] = {(c, pd.Timestamp(d)): float(v)
+                                          for c, d, v in zip(df["code"], df["date"], df["reg_close"])}
+            _kr_reg_close_cache["mtime"] = mtime
+        except Exception as e:
+            print(f"[stock] 정규장 종가 캐시 읽기 실패: {e}")
+            return _kr_reg_close_cache["map"]
+    return _kr_reg_close_cache["map"]
+
+
+def _lgbm_active_signal_row(directory, filename, parsed, ref_ts, pkl_cache, reg_map):
+    side = _read_lgbm_sidecar(directory, filename)
+    horizon = int(side.get("horizon") or 10)
+    target_pct = side.get("threshold_pct")
+    code = parsed["stock_code"]
+    if code not in pkl_cache:
+        path = os.path.join(_LGBM_PICKLE_DIR_MAP["kr"], f"{code}.pkl")
+        try:
+            pkl_cache[code] = pd.read_pickle(path) if os.path.isfile(path) else None
+        except Exception as e:
+            print(f"[stock] AI 선정 종목 pkl 읽기 실패 ({code}): {e}")
+            pkl_cache[code] = None
+    df = pkl_cache[code]
+    if df is None or df.empty or "종가" not in df.columns:
+        return None
+    close = pd.to_numeric(df["종가"], errors="coerce")
+    close = close[~close.index.duplicated(keep="last")]
+    if "정규장종가비율" in df.columns and not df.index.has_duplicates:
+        # 비율이 부동소수라 원 단위가 어긋난다(19450.0 × 0.99… = 19449.99…) — 반올림
+        close = (close * pd.to_numeric(df["정규장종가비율"], errors="coerce").fillna(1.0)).round(0)
+    reg = pd.Series({ts: reg_map.get((code, ts)) for ts in close.index}, dtype=float)
+    close = reg.where(reg.notna(), close)   # 캐시 값 우선(위 _kr_reg_close_map 주석)
+    close = close[(close.notna()) & (close > 0)]
+    sig_ts = pd.Timestamp(parsed["date_raw"])
+    after = close[(close.index > sig_ts) & (close.index <= ref_ts)]
+    elapsed = len(after)
+    if elapsed > horizon:
+        return None   # 보유 기간이 끝난 신호
+    signal_price = float(close.loc[sig_ts]) if sig_ts in close.index else side.get("current_price")
+    upto = close[close.index <= ref_ts]
+    current_price = float(upto.iloc[-1]) if len(upto) else None
+    row = dict(parsed)
+    row.update({
+        "signal_price": signal_price,
+        "current_price": current_price,
+        "current_date": upto.index[-1].strftime("%Y-%m-%d") if len(upto) else None,
+        "target_pct": target_pct,
+        "target_price": signal_price * (1 + target_pct / 100) if signal_price and target_pct is not None else None,
+        "elapsed": elapsed,
+        "horizon": horizon,
+        "ret_pct": (current_price / signal_price - 1) * 100 if signal_price and current_price else None,
+        "max_ret_pct": (float(after.max()) / signal_price - 1) * 100 if signal_price and elapsed else None,
+        "hit_date": None,
+    })
+    if signal_price and target_pct is not None and elapsed:
+        hit = after[after >= signal_price * (1 + target_pct / 100)]
+        if len(hit):
+            row["hit_date"] = hit.index[0].strftime("%Y-%m-%d")
+    return row
+
+
+@stock.route("/interest/data/predict/active", methods=["GET"])
+@login_required
+def get_predict_active_kr():
+    """date(YYYYMMDD, 비우면 오늘) 기준 보유 기간 안의 국장 AI 매수 신호. 신호일 최신순 → 확률순."""
+    from app.image import LGBM_DIR_MAP  # 순환 import 방지를 위해 함수 안에서 지연 import
+    date_str = (request.args.get("date") or datetime.now().strftime("%Y%m%d")).replace("-", "")
+    ref_ts = pd.Timestamp(date_str)
+    directory = LGBM_DIR_MAP.get("kr")
+    if not directory or not os.path.isdir(directory):
+        return jsonify({"date": date_str, "rows": []})
+    # 보유 10거래일 + 연휴 여유. 이보다 오래된 파일은 pkl을 읽기 전에 거른다.
+    oldest = (ref_ts - pd.Timedelta(days=30)).strftime("%Y%m%d")
+    rows, pkl_cache, reg_map = [], {}, _kr_reg_close_map()
+    for filename in os.listdir(directory):
+        if filename.lower().endswith(".json"):
+            continue
+        parsed = _parse_lgbm_filename(filename)
+        if not parsed or not (oldest <= parsed["date_raw"] <= date_str):
+            continue
+        row = _lgbm_active_signal_row(directory, filename, parsed, ref_ts, pkl_cache, reg_map)
+        if row:
+            rows.append(row)
+    rows.sort(key=lambda r: (r["date_raw"], r["proba"]), reverse=True)
+    return jsonify({"date": date_str, "rows": rows})
+
+
 @stock.route("/interest/data/picks", methods=["GET", "POST"])
 @login_required
 def get_interest_stock_picks_data():

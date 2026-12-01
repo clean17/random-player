@@ -177,6 +177,7 @@
         #table-picks .ms-stock-name,
         #table-after-close .ms-stock-name,
         #table-foreign-surge .ms-stock-name,
+        #table-ai-picks .ms-stock-name,
         #table-first-jump .ms-stock-name {
             display: flex;
             align-items: flex-start;
@@ -963,6 +964,35 @@
                     <th class="right">종가위치</th>
                     <th class="right">60일선 이격</th>
                     <th class="right ms-sortable" data-sort="foreign_hold_chg5">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        </div>
+        <!-- 2026-12-02: AI 선정 종목 — 국장 LGBM 매수 신호('AI 선정 종목' 탭과 같은 신호, 관찰 목록 제외) 중
+             기준일에 아직 보유 기간(신호 다음 거래일부터 10거래일) 안의 종목. 가격은 정규장 종가 기준.
+             데이터: /stocks/interest/data/predict/active (app/stock.py get_predict_active_kr). 같은 날 맨 아래로 이동. -->
+        <div class="ms-sub-block" id="ms-ai-picks-block" style="display:none;">
+        <h3 class="section-title">AI 선정 종목
+            <span class="badge" id="ms-ai-picks-count">0건</span>
+            <span class="ms-sub-tag">참고용 · 자동매수 대상 아님</span>
+        </h3>
+        <p class="ms-sub-rule" id="ms-ai-picks-rule"></p>
+        <div class="table-scroller">
+            <table class="table" id="table-ai-picks">
+                <thead>
+                <tr>
+                    <th>종목명</th>
+                    <th class="ms-sortable" data-sort="signal_date">신호일</th>
+                    <th class="right ms-sortable" data-sort="proba"
+                        title="모델이 낸 '10거래일 안에 목표% 이상 오를' 확률(검증 구간으로 보정한 값, 최대 95%)">AI 확률</th>
+                    <th class="right" title="신호일 정규장 종가">신호가</th>
+                    <th class="right" title="기준일까지 마지막 정규장 종가(오늘 장중이면 pkl 최신 가격)">현재가</th>
+                    <th class="right ms-sortable" data-sort="ret_pct" title="신호가 대비 현재가">수익률</th>
+                    <th class="right ms-sortable" data-sort="max_ret_pct" title="신호 다음 거래일부터 기준일까지 가장 높았던 종가 기준">최고 수익</th>
+                    <th class="right" title="신호가 × (1 + 목표%). 종가가 한 번이라도 넘으면 '도달'">목표가</th>
+                    <th class="right ms-sortable" data-sort="elapsed" title="신호 다음 거래일부터 센 거래일 수 / 보유 기간">경과</th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -2543,6 +2573,7 @@
             if (!res.ok) throw new Error('요청 실패');
             const data = await res.json();
             renderInterestPicks(data, dateStr);
+            loadAiPicks(dateStr);   // 2026-12-02 — 추천 표를 먼저 그려야 '추천 종목' 배지 비교가 맞다
         } catch (e) {
             console.error(e);
             if (statusEl) statusEl.textContent = '조회 실패 — 다시 탭을 눌러보세요';
@@ -2688,12 +2719,19 @@
         institution_net: r => Number(r.institution_net ?? -Infinity),
         foreign_hold_chg5: r => Number(r.foreign_hold_chg5 ?? -Infinity),
         foreign_net5_eok: r => Number(r.foreign_net5_eok ?? -Infinity),
+        // AI 선정 종목 표(2026-12-02)
+        signal_date: r => Number(r.date_raw ?? -Infinity),
+        proba: r => Number(r.proba ?? -Infinity),
+        ret_pct: r => Number(r.ret_pct ?? -Infinity),
+        max_ret_pct: r => Number(r.max_ret_pct ?? -Infinity),
+        elapsed: r => Number(r.elapsed ?? -Infinity),
     };
     const msSubSort = {};   // tableId → { key, dir }
     const msSubRows = {};   // tableId → 마지막으로 받은(필터 후) 행, 정렬 전 원래 순서
     const MS_SUB_ROW_HTML = {
         'table-first-jump': r => msFirstJumpRowHtml(r),
         'table-foreign-surge': r => msForeignSurgeRowHtml(r),
+        'table-ai-picks': r => msAiPickRowHtml(r),
         'table-after-close': r => msPickRowHtml(r, false),
     };
 
@@ -2762,6 +2800,64 @@
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
           <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
           <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
+        </tr>`;
+    }
+
+    // ── AI 선정 종목(2026-12-02) — 국장 LGBM 매수 신호 중 기준일에 보유 기간 안의 종목.
+    // 서버(app/stock.py get_predict_active_kr)가 정규장 종가로 신호가·현재가·최고 수익·목표 도달일을 계산해 준다.
+    let msAiPicksToken = 0;
+    async function loadAiPicks(dateStr) {
+        const token = ++msAiPicksToken;
+        let data = null;
+        try {
+            const res = await fetch(dateStr ? `/stocks/interest/data/predict/active?date=${dateStr}`
+                                            : '/stocks/interest/data/predict/active');
+            if (!res.ok) throw new Error('요청 실패');
+            data = await res.json();
+        } catch (e) {
+            console.error(e);
+        }
+        if (token !== msAiPicksToken) return;   // 그 사이 다른 날짜를 골랐으면 버린다
+        renderAiPicks(data);
+    }
+
+    function renderAiPicks(data) {
+        const tbody = document.querySelector('#table-ai-picks tbody');
+        const rows = data ? (data.rows || []) : null;
+        const first = (rows && rows[0]) || {};
+        const horizon = first.horizon ?? 10;
+        const target = first.target_pct ?? 7;
+        const ref = data && data.date ? `${Number(data.date.slice(4, 6))}/${Number(data.date.slice(6, 8))}` : '오늘';
+        const rule = rows == null ? '조회 실패 — 다시 탭을 눌러보세요'
+            : `국장 AI(LGBM) 매수 신호 중 ${ref} 기준 보유 기간(신호 다음 거래일부터 ${horizon}거래일) 안의 종목 · `
+              + `목표: ${horizon}거래일 안에 종가 +${target}% · 가격은 정규장 종가 기준 · 같은 종목이 여러 날 신호를 내면 따로 표시`;
+        if (!tbody || !msSubBlockHeader('ai-picks', rows || [], rule)) return;
+        if (!rows || !rows.length) {
+            tbody.innerHTML = msEmptyRowHtml('#table-ai-picks', rows ? '보유 기간 안의 AI 신호가 없어요' : '조회 실패');
+            return;
+        }
+        msSetSubRows('table-ai-picks', rows);
+    }
+
+    function msAiPickRowHtml(r) {
+        const inPicks = (lastInterestPicks || []).some(p => p.stock_code === r.stock_code);
+        const md = s => s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : '-';
+        const won = v => v != null ? msFmtWon(Math.round(Number(v))) : '-';
+        const pct = v => v != null ? msFmtPct(Number(v) / 100, 1) : '-';
+        const targetHtml = won(r.target_price)
+            + (r.hit_date ? `<br><small class="ms-positive" style="font-weight:700;" title="종가가 목표가 이상이 된 첫날">도달 ${md(r.hit_date)}</small>` : '');
+        const done = r.elapsed >= r.horizon;
+        return `
+        <tr>
+          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(inPicks))}</td>
+          <td>${md(r.date)}</td>
+          <td class="right">${r.proba != null ? Number(r.proba).toFixed(1) + '%' : '-'}</td>
+          <td class="right">${won(r.signal_price)}</td>
+          <td class="right" title="${r.current_date ? r.current_date + ' 종가' : ''}">${won(r.current_price)}</td>
+          <td class="right ${msPnlClass(r.ret_pct)}">${pct(r.ret_pct)}</td>
+          <td class="right ${msPnlClass(r.max_ret_pct)}">${pct(r.max_ret_pct)}</td>
+          <td class="right">${targetHtml}</td>
+          <td class="right" title="${r.elapsed}거래일 경과">${done ? '만기' : `${r.elapsed}/${r.horizon}일`}</td>
         </tr>`;
     }
 
