@@ -749,19 +749,25 @@ def create_scheduler():
 
     # 4-3) LGBM 갤러리 차트 이어 그리기. 신호 당시엔 이후 주가를 알 수 없어 차트가 신호일에서
     #      끊기므로, 매일 다시 그려 "이어지는 마지막 신호 + 20거래일"까지 채운다. 이미 채워둔
-    #      차트는 사이드카의 chart_end를 보고 건너뛴다. 각 시장 예측 잡 직후에 돈다.
+    #      차트는 사이드카의 chart_end를 보고 건너뛴다. 그날 pkl이 최종값이 된 직후에 돈다.
+    # [2026-12-02] 미장 15:30 -> 14:35. 미장 pkl은 13:00 갱신 잡이 13:57에 끝내 이미 최종값이고,
+    #      예측 잡(14:30)이 재수집을 빼 2분이면 끝난다 — 그 직후에 그려 같은 폴더에 동시에 쓰지 않는다.
+    #      (소요 약 8분)
     scheduler.add_job(
         refresh_us_lgbm_gallery,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=30),
-        id="refresh_us_lgbm_gallery_1530",
+        trigger=CronTrigger(day_of_week="mon-fri", hour=14, minute=35),
+        id="refresh_us_lgbm_gallery_1435",
         executor="cpu",
         replace_existing=True,
     )
 
+    # [2026-12-02] 국장 18:30 -> 20:30. 국장 pkl 오늘 캔들은 2_finding 마지막 회차(20:15 시작, 최근
+    #      20:23~20:27 완료)가 20:00 종가까지 써야 최종값이다. 18:30엔 18:20 회차 값이라 애프터마켓이
+    #      덜 반영된 봉으로 그렸다. 20:40 정규장 백필은 비율 칸만 채워 OHLC와 무관. (소요 약 6분)
     scheduler.add_job(
         refresh_kr_lgbm_gallery,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=18, minute=30),  # 예측 잡과 동일하게 월~금
-        id="refresh_kr_lgbm_gallery_1830",
+        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=30),  # 예측 잡과 동일하게 월~금
+        id="refresh_kr_lgbm_gallery_2030",
         executor="cpu",
         replace_existing=True,
     )

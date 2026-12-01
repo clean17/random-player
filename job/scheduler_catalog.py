@@ -603,7 +603,7 @@ LGBM_FEATURE_GROUPS = ('이동평균 이격(5·10·20·60일), RSI·MACD·ADX·C
                        '변동성 국면(ATR·볼린저 폭 수축), 캔들 모양(꼬리·몸통·종가 위치), 연속 상승일 등 44개')
 LGBM_MARKETS = [
     dict(key='kr', title='국장 LGBM', meta='lgbm_global_meta.json', script='multi_kor_stocks_lgbm.py',
-         when='평일 15:13 예측(장중 pkl, 2026-12-02~ / 이전 17:30), 18:30 차트 이어 그리기',
+         when='평일 15:13 예측(장중 pkl, 2026-12-02~ / 이전 17:30), 20:30 차트 이어 그리기(그날 최종 캔들)',
          universe='종목 목록(DB /stocks/kor) 전체 중 종가 3,000원↑ · 최근 3일 평균 거래대금 20억↑ · 마지막 봉이 10일 이내',
          extra=['단기 급등 제외: 3일 전 대비 +100%↑ 또는 5일 전 대비 +60%↑',
                 '"마지막 봉이 10일 이내" = 상폐·거래정지로 갱신이 멈춘 종목(pkl 마지막 날짜가 달력 10일보다 오래됨)을 빼는 데이터 신선도 조건.',
@@ -614,7 +614,7 @@ LGBM_MARKETS = [
                 '오늘 신호가 없으면 이유(최고 점수와 임계값 차이, 국면)를 F:\\lgbm_stocks\\_status_kr.json에 남겨 갤러리에 표시한다.'],
          out='F:\\lgbm_stocks\\{YYYYMMDD} 종목 [코드].webp + .json (갤러리 /image/lgbm-stocks/kr)'),
     dict(key='us', title='미장 LGBM', meta='lgbm_global_us_meta.json', script='multi_us_stocks_lgbm.py',
-         when='평일 14:30 예측(전날 밤 미국 장 마감 데이터), 15:30 차트 이어 그리기',
+         when='평일 14:30 예측(전날 밤 미국 장 마감 데이터), 14:35 차트 이어 그리기',
          universe='나스닥 상장 종목 중 종가 $10↑ · 최근 3일 평균 거래대금 $50M↑ · 시가총액 $5B↑ · 마지막 봉이 10일 이내',
          extra=['단기 급등 제외: 3일 전 대비 +100%↑ 또는 5일 전 대비 +60%↑',
                 '"마지막 봉이 10일 이내" = 상폐·거래정지로 갱신이 멈춘 종목(pkl 마지막 날짜가 달력 10일보다 오래됨)을 빼는 데이터 신선도 조건.',
