@@ -196,31 +196,40 @@ def _embed_worker() -> None:
             return
 
 
-SHARP_CACHE_PATH = os.path.join(os.path.dirname(CACHE_PATH), 'refine_sharp.json')
-SHARP_SIDE = 1024      # 이보다 크면 긴 변을 이 크기로 줄여서 잰다(작은 이미지는 키우지 않는다 — 원래 해상도가 낮으면 흐리게 나오는 게 맞다)
+SHARP_CACHE_PATH = os.path.join(os.path.dirname(CACHE_PATH), 'refine_sharp2.json')
+SHARP_SIDE = 512       # 화면에서 보이는 크기 근처로 줄여서 잰다(작은 이미지는 키우지 않는다)
 
 
 def _measure_sharp(path: str) -> Optional[float]:
-    """이미지 전체 선명도 = 회색조 라플라시안 분산(log). 클수록 선명. 읽기 실패는 None."""
+    """경계 날카로움(클수록 선명, 2026-12-01). 강한 경계(기울기 상위 3%)에서 기울기 크기 ÷ 7×7 이웃 밝기 범위의 중앙값 —
+    경계가 한두 픽셀에서 바뀌면 크고, 번지면 작다. 경과: ① 전체 라플라시안 분산 → 매끈한 피부·옷·아웃포커스 배경을
+    '흐림'으로 오인해, 사용자가 선명하다고 한 6장이 하위 100 안에 들었다(순위 41~97). ② 크기를 512/384/256 로 줄여 봐도 29~365위로
+    그대로 — 크기 문제가 아니라 '디테일 양'을 재는 지표 자체의 한계. ③ 이 방식: 그 6장이 150~1886위로 밀려났고 하위는 번지고 뿌연 사진."""
     import cv2
     from PIL import Image
     try:
         with Image.open(path) as im:
-            im.draft('L', (SHARP_SIDE, SHARP_SIDE))          # JPEG 는 줄여서 읽어 빠르다
+            im.draft('L', (SHARP_SIDE * 2, SHARP_SIDE * 2))
             g = im.convert('L')
             w, h = g.size
             k = SHARP_SIDE / max(w, h)
             if k < 1:
-                g = g.resize((max(1, round(w * k)), max(1, round(h * k))), Image.BILINEAR)
-            a = np.asarray(g, dtype=np.float32)
-        return float(np.log1p(cv2.Laplacian(a, cv2.CV_32F).var()))
+                g = g.resize((max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS)
+            a = cv2.GaussianBlur(np.asarray(g, dtype=np.float32), (0, 0), 0.8)     # 노이즈 억제
+        gx, gy = cv2.Sobel(a, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(a, cv2.CV_32F, 0, 1, ksize=3)
+        gm = np.hypot(gx, gy)
+        sel = gm >= max(float(np.percentile(gm, 97)), 8.0)
+        if sel.sum() < 50:                       # 경계가 거의 없는 이미지(단색 등) — 판단 불가, 맨 뒤로
+            return None
+        rng = cv2.dilate(a, np.ones((7, 7), np.uint8)) - cv2.erode(a, np.ones((7, 7), np.uint8))
+        return float(np.median(gm[sel] / (rng[sel] + 1e-3)))
     except Exception as e:  # noqa: BLE001
         log.warning('sharp measure fail %s: %s', path, e)
         return None
 
 
 def _sharp_scores(names: List[str]) -> np.ndarray:
-    """선명도 정렬용 값(2026-12-01 사용자 요청) — 이미지 전체의 라플라시안 분산(log). 파일 크기·mtime 이 같으면
+    """선명도 정렬용 값(2026-12-01 사용자 요청) — 경계 날카로움(_measure_sharp). 파일 크기·mtime 이 같으면
     캐시(refine_sharp.json)를 쓰고, 새로/바뀐 파일만 계산한다(처음엔 전체 — 병렬로 1~2분). 못 잰 이미지는 NaN."""
     from concurrent.futures import ThreadPoolExecutor
     try:

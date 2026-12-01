@@ -98,7 +98,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 #crop-modal .crop-nav.placed{visibility:visible}
 #crop-modal .crop-nav:hover{opacity:1;background:rgba(0,0,0,.6)}
 #crop-modal .crop-index{position:fixed;bottom:20px;right:16px;z-index:5;color:#fff;font-size:13px;font-family:monospace;pointer-events:none;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:4px}
-#crop-modal .crop-label{position:fixed;bottom:20px;left:16px;z-index:5;color:#fff;font-size:13px;font-family:monospace;pointer-events:none;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:4px;max-width:calc(100% - 140px);word-break:break-all}
+#crop-modal .crop-label{position:fixed;bottom:20px;left:16px;z-index:5;color:#fff;font-size:13px;font-family:monospace;pointer-events:auto;cursor:copy;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:4px;max-width:calc(100% - 140px);word-break:break-all}
 #crop-modal .crop-label:empty{display:none}
 /* AI(Real-ESRGAN)로 확정한 이미지 표시(2026-11-28) — 좌상단, 'AI로 확정' 버튼과 같은 보라색. 갤러리(image_list_masonry.html)와 동일 */
 #crop-modal .crop-ai-badge{position:fixed;top:16px;left:16px;z-index:5;display:none;padding:4px 10px;border-radius:999px;background:#7a4dff;color:#fff;font-size:13px;font-weight:600;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.5)}
@@ -692,6 +692,25 @@ const cropEditor = (function () {
   const restoreBtn = $('#crop-restore-btn'), originToggle = $('#crop-origin-toggle'), originView = $('#crop-origin-view');
   const bar = $('#crop-bar'), prevBtn = $('#crop-prev-btn'), nextBtn = $('#crop-next-btn');
   const indexEl = $('#crop-index'), labelEl = $('#crop-label');
+  // 좌하단 파일명에 마우스를 2초 올려 두면 파일명을 클립보드에 복사한다(2026-12-01 사용자 요청). 벗어나면 취소
+  let labelTimer = null;
+  labelEl.addEventListener('mouseenter', () => {
+    clearTimeout(labelTimer);
+    labelTimer = setTimeout(async () => {
+      if (!st) return;
+      const nm = st.name;
+      try {
+        await navigator.clipboard.writeText(nm);
+      } catch (_) {                                    // http 등 clipboard API 를 못 쓰는 환경 — 임시 textarea 로 복사
+        const ta = document.createElement('textarea');
+        ta.value = nm; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch (__) {}
+        ta.remove();
+      }
+      toast('파일명 복사됨: ' + nm, 2000);
+    }, 2000);
+  });
+  labelEl.addEventListener('mouseleave', () => clearTimeout(labelTimer));
   const aiBadge = $('#crop-ai-badge');
   const rotateBtn = $('#crop-rotate-btn');
   let cropper = null, st = null, saving = false, activeLayer = null, fromViewer = false, rotating = false;
