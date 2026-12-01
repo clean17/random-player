@@ -232,8 +232,9 @@ JOB_INFO: Dict[str, Dict] = {
     'predict_kr_stocks_lgbm': dict(
         group='예측(LGBM)', title='국장 LGBM 예측',
         script=AS + r'\job\multi_kor_stocks_lgbm.py',
-        what='전 종목 공용 LightGBM 모델로 추론해 상승 확률이 높은 종목 차트를 만든다.',
-        reads=[_PKL, AS + r'\data\models\lgbm_global*'],
+        what='전 종목 공용 LightGBM 모델로 추론해 상승 확률이 높은 종목 차트를 만든다. '
+             '2026-12-02부터 장중(15:13)에 pkl만 읽는다 — 수집은 2_finding·전 종목 pkl 장중 갱신이 한다.',
+        reads=[_PKL + ' (읽기만, 오늘 봉 있는 종목만)', AS + r'\data\models\lgbm_global*'],
         writes=[r'F:\lgbm_stocks\*.webp (+ .json)', r'F:\lgbm_stocks_watch', AS + r'\data\predict\*']),
     'refresh_kr_lgbm_gallery': dict(
         group='예측(LGBM)', title='국장 예측 차트 이어 그리기',
@@ -602,7 +603,7 @@ LGBM_FEATURE_GROUPS = ('이동평균 이격(5·10·20·60일), RSI·MACD·ADX·C
                        '변동성 국면(ATR·볼린저 폭 수축), 캔들 모양(꼬리·몸통·종가 위치), 연속 상승일 등 44개')
 LGBM_MARKETS = [
     dict(key='kr', title='국장 LGBM', meta='lgbm_global_meta.json', script='multi_kor_stocks_lgbm.py',
-         when='평일 17:30 예측, 18:30 차트 이어 그리기',
+         when='평일 15:13 예측(장중 pkl, 2026-12-02~ / 이전 17:30), 18:30 차트 이어 그리기',
          universe='종목 목록(DB /stocks/kor) 전체 중 종가 3,000원↑ · 최근 3일 평균 거래대금 20억↑ · 마지막 봉이 10일 이내',
          extra=['단기 급등 제외: 3일 전 대비 +100%↑ 또는 5일 전 대비 +60%↑',
                 '"마지막 봉이 10일 이내" = 상폐·거래정지로 갱신이 멈춘 종목(pkl 마지막 날짜가 달력 10일보다 오래됨)을 빼는 데이터 신선도 조건.',

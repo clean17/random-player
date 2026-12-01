@@ -724,16 +724,16 @@ def create_scheduler():
     # )
 
     # 4-1) 국장 LightGBM 예측 (전 종목 공용 모델, 위 predict_stock_graph_scheduled와 별개 트랙).
-    #      월~금 17:30 — KRX 마감(15:30) 후에 돌아 그날 종가 봉으로 예측한다.
-    # [2026-09-21] 일~목 -> 월~금으로 변경. 기존 일요일 런은 마지막 봉이 금요일인데 결과물
-    #      날짜가 일요일(거래일도 아닌 날짜)이 됐고, 금요일 종가는 제 날짜로 잡히지 않았다.
-    #      월~금으로 바꾸면 매 거래일이 자기 날짜로 잡힌다. 휴장일(연 11~15일)에는 여전히
-    #      마지막 봉이 전 거래일이지만, job/multi_kor_stocks_lgbm.py가 날짜를 데이터에서
-    #      읽도록 같이 고쳤으므로(signal_date) 파일명은 항상 옳다.
+    # [2026-12-02] 17:30 -> 15:13(사용자 결정). 스크립트가 pykrx 재수집을 빼고 pkl만 읽게 바뀌어
+    #      15분 -> 약 2분 40초(12/01 데이터 실측 161초). 15:13 = 15:00 회차 2_finding(1회 10~12분,
+    #      15:10~15:12 완료)이 전 종목 오늘 캔들을 쓴 뒤 — 15:16쯤 끝나 15:20~15:30 동시호가에 종가로
+    #      살 수 있다. ⚠️ 장중 미완성 캔들로 예측한다(모델은 완성 캔들로 학습) — 검증 전.
+    #      휴장일은 스크립트가 스스로 건너뛴다(is_korean_stock_business_day).
+    # [2026-09-21] 일~목 -> 월~금으로 변경(일요일 런은 결과물 날짜가 틀렸다).
     scheduler.add_job(
         predict_kr_stocks_lgbm,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=17, minute=30),
-        id="predict_kr_stocks_lgbm_1730",
+        trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=13),
+        id="predict_kr_stocks_lgbm_1513",
         executor="cpu",
         replace_existing=True,
     )
