@@ -958,8 +958,12 @@
                     <th>종목명</th>
                     <th class="right ms-sortable" data-sort="score" title="추천 v2 점수(5점 만점)">추천 점수</th>
                     <!-- 2026-11-29: 지분율·5일 변화 두 칸을 위 표들과 같은 한 칸(msForeignHoldHtml)으로 합침.
-                         순서(2026-12-02 변경): 추천 점수 → 현재가 → 당시 가격 → 등락률(오늘) → 등락률(오늘 포함 3일) → 거래대금 → 거래대금 증가율 → 순매수(직전 5일 합계) → 순매수(오늘) → 지분율. 기준일 칸은 제거
+                         순서(2026-12-03 변경): 추천 점수 → 순매수(직전 5일 합계) → 순매수(오늘) → 지분율 → 현재가 → 당시 가격 → 등락률(오늘) → 등락률(오늘 포함 3일) → 거래대금 → 거래대금 증가율. 기준일 칸은 제거
                          (기준일은 지분율 헤더 둘째 줄과 셀 툴팁에 나온다) -->
+                    <th class="right ms-sortable" data-sort="foreign_net5_eok" title="오늘을 뺀 직전 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원. 마지막 날짜는 셀에 마우스를 올리면 나오는 기준일(매일 18:40 수집)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(직전 5일 합계)</small></th>
+                    <!-- 2026-12-02 추가: 그 회차 생성 시점 오늘 외국인 순매수(장중 잠정치). 이전 생성분엔 값이 없어 '-' -->
+                    <th class="right ms-sortable" data-sort="foreign_net" title="그 회차 생성 시점의 오늘 외국인 순매수(장중 잠정치, 키움 ka10059)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(오늘)</small></th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조. 지분율 10% 미만 행은 회색 배경(2년 백테스트: 급증 중 보유 10%↑ 10일 시장 대비 +2.4%p, 3~7%는 -0.9~-1.5%p)">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                     <th class="right">현재가</th>
                     <!-- 과거 날짜 조회 때만 보임(위 추천 표와 같은 규칙·순서, 2026-11-29) -->
                     <th class="right picks-past-price" style="display:none;"
@@ -969,10 +973,6 @@
                     <!-- 2026-11-29 추가. 2026-11-29 이전 생성분엔 값이 없어 '-' -->
                     <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
                     <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
-                    <th class="right ms-sortable" data-sort="foreign_net5_eok" title="오늘을 뺀 직전 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원. 마지막 날짜는 셀에 마우스를 올리면 나오는 기준일(매일 18:40 수집)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(직전 5일 합계)</small></th>
-                    <!-- 2026-12-02 추가: 그 회차 생성 시점 오늘 외국인 순매수(장중 잠정치). 이전 생성분엔 값이 없어 '-' -->
-                    <th class="right ms-sortable" data-sort="foreign_net" title="그 회차 생성 시점의 오늘 외국인 순매수(장중 잠정치, 키움 ka10059)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(오늘)</small></th>
-                    <th class="right ms-sortable" data-sort="foreign_hold_chg5" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조. 지분율 10% 미만 행은 회색 배경(2년 백테스트: 급증 중 보유 10%↑ 10일 시장 대비 +2.4%p, 3~7%는 -0.9~-1.5%p)">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -2958,14 +2958,14 @@
         <tr${lowAttr}>
           <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks) + msAiBadgeHtml(r.stock_code))}</td>
           <td class="right">${msScore5(r.points)} ${msGraphBtnHtml(r)}</td>
+          <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
+          <td class="right ${msPnlClass(r.foreign_net)}">${r.foreign_net != null ? msFmtEok(r.foreign_net) : '-'}</td>
+          <td class="right">${msForeignHoldHtml(r)}</td>
           ${msPicksPriceCellsHtml(r)}
           ${msChgTodayCellHtml(r)}
           ${msChgRun3CellHtml(r)}
           <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
           <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
-          <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
-          <td class="right ${msPnlClass(r.foreign_net)}">${r.foreign_net != null ? msFmtEok(r.foreign_net) : '-'}</td>
-          <td class="right">${msForeignHoldHtml(r)}</td>
         </tr>`;
     }
 
