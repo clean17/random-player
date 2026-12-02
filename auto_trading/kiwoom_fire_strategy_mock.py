@@ -495,16 +495,16 @@ def log_config():
     매수 상수를 로그에 남긴다 (2026-09-15 사용자 요청, kiwoom_v8_strategy.log_config()와
     같은 목적). ⚠️ 상수를 하나라도 추가/변경하면 이 함수도 같이 갱신할 것."""
     try:   # 2026-11-29: 추천 개수(상위 N)는 추천 모듈 상수 — 여기 하드코딩하지 않고 실제 값을 찍는다
-        from job.interest_stock_picks import MAX_N as _picks_n
+        from job.interest_stock_picks import MAX_N as _picks_n, RUN3_EXCLUDE_PCT as _run3_x
     except Exception:
-        _picks_n = '?'
+        _picks_n, _run3_x = '?', '?'
     _log.info(
         'fire 매수 설정: CASH_DEPLOY_RATIO=%.0f%% '
         'BUY_SLOTS=%d POS_CAP_DIVISOR=%d POS_CAP_ASSET_RATIO=%s COOLDOWN_DAYS=%d일 REBUY_PROFIT_CAP=%.0f%% '
-        'MAX_TOTAL_HOLDINGS=%s | 매수대상=v2 추천 상위 %s(%s) ∪ 직접체크 (추천 유효 %d분)',
+        'MAX_TOTAL_HOLDINGS=%s | 매수대상=v2 추천 상위 %s(%s, 3일간 +%s%%↑ 제외) ∪ 직접체크 (추천 유효 %d분)',
         CASH_DEPLOY_RATIO * 100, BUY_SLOTS, POS_CAP_DIVISOR,
         ('총자산의 %.1f%%' % (POS_CAP_ASSET_RATIO * 100)) if POS_CAP_ASSET_RATIO is not None else '없음(한도/분모)',
-        COOLDOWN_DAYS, REBUY_PROFIT_CAP * 100, MAX_TOTAL_HOLDINGS, _picks_n, '/'.join(PICKS_BUY_LABELS), PICKS_MAX_AGE_MIN)
+        COOLDOWN_DAYS, REBUY_PROFIT_CAP * 100, MAX_TOTAL_HOLDINGS, _picks_n, '/'.join(PICKS_BUY_LABELS), _run3_x, PICKS_MAX_AGE_MIN)
 
 
 def run_fire_buy_cycle(candidates_end_date: Optional[datetime.date] = None):

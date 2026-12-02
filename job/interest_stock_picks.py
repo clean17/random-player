@@ -86,6 +86,25 @@ _OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 SNAPSHOT_PATH = r'C:\my-project\AutoSales.py\data\universe_snapshot.json'
 SNAPSHOT_MAX_AGE_MIN = 60   # 스냅샷이 이보다 오래되면(2_ 스크립트가 멈춤) 새 추천을 만들지 않는다
 
+# ── 3일간 등락률 (2026-12-02, 화면 참고 표시용 — 점수/게이트엔 넣지 않는다) ─────────────
+# = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1 (오늘 포함 3일). 사용자 사례: 빛샘전자 12/01 외국인 급증 표에서 매수 →
+#   12/02 -2.9%(정규장). 3일간 +23.3%(15:20 가격 12,160 ÷ 11/26 정규장 종가 9,860) 오른 뒤였다.
+# 근거(2년 패널 재현, 현행 추천 상위 8, 당일 종가 진입 10일, 시장 대비): 3일간 +20%↑ 제외 시 +1.19 → +1.28%p,
+#   제외된 69건 평균 -2.33%p·10일 -10%↓ 39%(전체 20%). 15%↑ 제외 +1.11, 10%↑ 제외 +0.89%p로 오히려 나빠짐.
+#   오늘 제외 직전 3일 기준은 20%↑ 제외 +1.24%p(28건)로 빛샘전자(19.7%)를 못 거른다 → 오늘 포함 기준을 쓴다.
+# 정규장 종가는 kr_regular_session.csv(평일 20:40 갱신)에서 읽는다 — pkl 종가는 9/14부터 20:00 애프터마켓 가격이라
+#   쓰면 안 된다(빛샘전자 11/25 애프터마켓 9,370 vs 정규장 9,750 → 직전 3일이 29%로 부풀었다).
+KR_REG_SESSION_CSV = r'C:\my-project\AutoSales.py\data\kr_regular_session.csv'
+RUN3_DAYS = 3
+RUN3_WARN_PCT = 20.0          # 화면 강조 기준(백테스트 근거 위 주석)
+# 2026-12-02 사용자 결정: 추천 상위 MAX_N을 고를 때 3일간 이 값 이상은 빼고 다음 순위로 채운다(모의 fire 매수 대상도 같이 빠짐).
+#   시장 대비 기준과도 비교했다(같은 2년 패널): 시장 평균 대비 +15%p↑ 제외 +1.26, +20%p↑ +1.22, +10%p↑ +1.02%p로 절대 20%(+1.28%p)보다
+#   못했다. 시장 강세일(시장 3일 평균 +5%↑, 36일)에도 3일간 20%↑ 추천 34건은 -3.08%p — 시장과 같이 오른 경우도 약했다.
+#   12/01은 시장 3일 평균 +11.8%(2년 최대 +18.7%)라 시장 대비 기준이면 빛샘전자(+11.5%p)가 안 걸린다.
+RUN3_EXCLUDE_PCT = 20.0
+REGULAR_CLOSE_HHMM = '1530'   # 이 시각 이후 회차는 그날 정규장 종가가 있으면 그것을 '추천 시점 가격'으로 쓴다
+_REG_CACHE: Dict = {'mtime': None, 'close': {}, 'dates': []}
+
 # 생성 스케줄(평일, 5분마다) — job/batch_runner.py가 이 목록 그대로 CronTrigger 잡을 등록하고
 # log_config()도 이걸 찍는다(스케줄과 시작 로그가 따로 놀지 않게 한 곳에만 둔다).
 # (job id 접미사, hour, minute). CronTrigger의 minute은 hour 전체에 공통이라 시간대별로 쪼갠다.
@@ -394,7 +413,17 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
 
     gated = uni[uni['gate']].sort_values('rank_key', ascending=False)
     qualified = gated[gated['points'] >= MIN_POINTS]
-    top = qualified.head(max_n)
+    # 2026-12-02 3일간 +RUN3_EXCLUDE_PCT% 이상 제외(RUN3_EXCLUDE_PCT 주석). 빈자리는 다음 순위로 채운다.
+    # 기준일 정규장 종가를 못 찾으면(None) 제외하지 않는다.
+    run_hhmm = datetime.datetime.now().strftime('%H%M')
+    q_run3 = {c: _run3_pct(c, today_iso, run_hhmm, px) for c, px in zip(qualified['code'], qualified['close'])}
+    over = [c for c, v in q_run3.items() if v is not None and v >= RUN3_EXCLUDE_PCT]
+    run3_excluded = [{'stock_code': c, 'stock_name': n, 'run3_pct': q_run3[c], 'points': _pts(pt)}
+                     for c, n, pt in zip(qualified['code'], qualified['name'], qualified['points']) if c in over]
+    top = qualified[~qualified['code'].isin(over)].head(max_n)
+    if run3_excluded:
+        _log.info('관심종목 추천: 3일간 +%.0f%%↑ 제외 %d건 %s', RUN3_EXCLUDE_PCT, len(run3_excluded),
+                  ', '.join('%s(%+.1f%%)' % (x['stock_name'], x['run3_pct']) for x in run3_excluded[:10]))
 
     inst_pending_window = datetime.datetime.now().hour < INST_FINAL_HOUR
     codes = top['code'].tolist()
@@ -426,6 +455,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
             'trading_value_change_pct': round(tvr * 100, 2) if tvr is not None else None,
             'current_trading_value': today_tv,
             'current_price': _num(r.close),
+            'run3_pct': _run3_pct(r.code, today_iso, run_hhmm, r.close),   # 3일간 등락률(RUN3_DAYS 주석)
             'foreign_net': f_net,
             'institution_net': i_net,
             # 장중 기관 미집계(화면에 '집계 전'). 조회 실패(flow None)와 구분한다
@@ -469,8 +499,9 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
                 'current_trading_value': _num(ur['today_tv']),
                 'trading_value_change_pct': round(tvr_s * 100, 0) if tvr_s is not None else None,
                 'points': _pts(ur['points']), 'in_picks': code in codes,
-                # 2026-12-02: 오늘 제외 직전 3거래일 누적 등락률(%, 스냅샷 ret3_prev). 스냅샷이 옛 버전이면 None('-')
-                'prev3_chg_pct': _num(ur['ret3_prev'], 2) if 'ret3_prev' in ur.index else None,
+                # 2026-12-02: 3일간 등락률(오늘 포함, 정규장 종가 기준 — RUN3_DAYS 주석). 같은 날 앞서 넣은 '직전 3일 등락률'
+                # (prev3_chg_pct, 스냅샷 ret3_prev = 애프터마켓 종가·오늘 제외)을 대체한다.
+                'run3_pct': _run3_pct(code, today_iso, run_hhmm, ur['close']),
                 'foreign_net': f_today,   # 금일 외국인 순매수(원, 장중 잠정치). 2026-12-02 추가 — 이전 파일엔 없음
                 'foreign_hold_ratio': _num(fr['hold'], 2), 'foreign_hold_chg5': _num(fr['chg5'], 2),
                 'foreign_net5_eok': _num(fr['net5_eok'], 0), 'foreign_flow_date': fr['date'],
@@ -495,6 +526,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         'snapshot_at': snap['generated_at'],
         'candidate_count': int(len(uni)),          # 오늘 유동성 유니버스 크기
         'prescreened_count': int(len(gated)),      # 게이트(등락 4~12%, 폭발 제외) 통과 수
+        'run3_excluded': run3_excluded,            # 2026-12-02 3일간 +20%↑로 추천에서 뺀 후보(점수 기준 통과분)
         'picks': picks,
         'candidates': candidates_log,              # 사후 검증용(화면 미사용)
         'foreign_surge': foreign_surge,            # 외국인 지분율 5일 +2%p↑ (참고 표시용)
@@ -508,9 +540,11 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         # '조용하던 종목의 첫 급등' 표와 헷갈리고 실제 기준(오늘 +4~12% 게이트 + 10개 조건 점수)을 말하지 않았다.
         'disclaimer': ('오늘 +%.0f~%.0f%% 오른 종목 중 변동성·거래대금이 과열되지 않고 60일 고가에 가까운지 등 '
                        '%d개 조건으로 채점해(★ 5점 = %d개 모두 충족) %.1f점 이상 상위 %d개를 보여주는 참고용 순위입니다. '
-                       '2년 백테스트(장 마감 신호 → 당일 종가 매수, 10일 보유) 기준 시장 평균 대비 +1.1%%p(기간별 +0.2~+1.4%%p)였고, '
+                       '최근 3거래일 동안 +%.0f%% 이상 오른 종목은 뺍니다. '
+                       # 2026-12-02 3일간 제외 반영 수치(2024-09~2026-11 재현 패널, 현행 +1.19 → +1.28%p, 기간별 +1.19~+1.37%p)
+                       '2년 백테스트(장 마감 신호 → 당일 종가 매수, 10일 보유) 기준 시장 평균 대비 +1.3%%p(기간별 +1.2~+1.4%%p)였고, '
                        '장중 결과는 그날 일부 데이터 기준이라 검증되지 않았습니다. 실제 매수 여부와 손익 책임은 본인에게 있습니다.') % (
-            CHG_MIN, CHG_MAX, len(CONDITIONS), len(CONDITIONS), MIN_POINTS, MAX_N),
+            CHG_MIN, CHG_MAX, len(CONDITIONS), len(CONDITIONS), MIN_POINTS, MAX_N, RUN3_EXCLUDE_PCT),
     }
 
     day_dir = picks_day_dir(now.strftime('%Y%m%d'))
@@ -532,12 +566,14 @@ def log_config():
     """서버 시작 시 실제 적용 값을 한 줄로 남긴다(재시작 후 새 값 반영 확인용)."""
     _log.info('[config] interest_stock_picks v2: 스케줄 %s [%s], 등락 %.0f~%.0f%%, 폭발 %.0f배 미만, 유니버스 종가 %d↑ 20일거래대금 %.0f억↑, '
               '점수(5점 만점) %g점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %g점↑/매수 %g점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d), '
-              '첫 급등=+%.0f~%.0f%%/직전%d일 8%%↑없음/60일이격 하위%.0f%%/종가위치 %.1f↑, 조건=%s',
+              '첫 급등=+%.0f~%.0f%%/직전%d일 8%%↑없음/60일이격 하위%.0f%%/종가위치 %.1f↑, '
+              '3일간 등락률(정규장 종가 기준)=%d거래일 %.0f%%↑ 추천 제외·화면 강조, 조건=%s',
               SCHEDULE_DESC, ' '.join('%sh:%sm' % (h, m) for _, h, m in SCHEDULE_CRONS),
               CHG_MIN, CHG_MAX, EXPLODE_X, UNIVERSE_MIN_CLOSE, UNIVERSE_MIN_AMT20 / 1e8,
               MIN_POINTS, MAX_N, FREEZE_HHMM[:2], FREEZE_HHMM[2:], STRONG_POINTS, BUY_POINTS,
               FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP, FOREIGN_SURGE_LIST_N,
               FIRST_JUMP_CHG_MIN, FIRST_JUMP_CHG_MAX, FIRST_JUMP_QUIET_DAYS, FIRST_JUMP_MA60_PCT * 100, FIRST_JUMP_CLV_MIN,
+              RUN3_DAYS, RUN3_EXCLUDE_PCT,
               ','.join('%s[%.2f-%.2f]' % (f, lo, hi) for f, lo, hi, _ in CONDITIONS))
 
 
@@ -619,6 +655,81 @@ def list_picks_dates() -> List[str]:
 
 def _hhmm_of(path: str) -> str:
     return os.path.basename(path)[-9:-5]   # picks_YYYYMMDD_HHMM.json
+
+
+def _reg_close_table() -> Dict:
+    """kr_regular_session.csv → {'close': {(code, 'YYYY-MM-DD'): 정규장 종가}, 'dates': 거래일 오름차순}. 파일이 바뀔 때만 다시 읽는다."""
+    try:
+        mtime = os.path.getmtime(KR_REG_SESSION_CSV)
+    except OSError:
+        return _REG_CACHE
+    if _REG_CACHE['mtime'] != mtime:
+        try:
+            df = pd.read_csv(KR_REG_SESSION_CSV, usecols=['code', 'date', 'reg_close'], dtype={'code': str, 'date': str})
+            df = df[pd.to_numeric(df['reg_close'], errors='coerce') > 0]
+            _REG_CACHE['close'] = {(c, d): float(v) for c, d, v in zip(df['code'], df['date'], df['reg_close'])}
+            _REG_CACHE['dates'] = sorted(df['date'].unique())
+            _REG_CACHE['mtime'] = mtime
+        except Exception as e:
+            _log.error('정규장 종가 캐시 읽기 실패(%s): %s', KR_REG_SESSION_CSV, e)
+    return _REG_CACHE
+
+
+def _run3_pct(code: str, date_iso: str, hhmm: str, price) -> Optional[float]:
+    """3일간 등락률(%) — RUN3_DAYS 주석. hhmm은 회차 시각: 15:30 이후 회차는 그날 정규장 종가가 있으면 그 값을 쓴다
+    (지난 날짜 소급용. 당일 실시간은 csv가 20:40에 갱신되므로 회차 가격 그대로). 기준일을 못 찾으면 None('-').
+    ⚠️ 거래일 달력은 csv 날짜로 만든다 — 전날 20:40 갱신이 실패해 하루가 통째로 빠지면 기준일이 하루 밀린다.
+    그래서 csv 마지막 날짜가 7일 넘게 묵었으면 계산하지 않는다."""
+    t = _reg_close_table()
+    if hhmm >= REGULAR_CLOSE_HHMM:
+        price = t['close'].get((code, date_iso), price)
+    try:
+        price = float(price)
+    except (TypeError, ValueError):
+        return None
+    if not price > 0:
+        return None
+    dates = t['dates']
+    import bisect
+    i = bisect.bisect_left(dates, date_iso)     # dates[:i] = 그날 이전 거래일
+    if i < RUN3_DAYS:
+        return None
+    last_prev = dates[i - 1]
+    if (datetime.date.fromisoformat(date_iso) - datetime.date.fromisoformat(last_prev)).days > 7:
+        return None
+    base = t['close'].get((code, dates[i - RUN3_DAYS]))
+    if not base:
+        return None
+    return round((price / base - 1) * 100, 2)
+
+
+def backfill_run3(start: str, end: str) -> int:
+    """지난 picks 파일(YYYYMMDD start~end)의 picks / foreign_surge 행에 run3_pct를 채운다(2026-12-02 소급, 일회성).
+    파일을 다시 쓰므로 tmp → os.replace로 원자적으로 바꾼다(모의 fire가 15:20 파일을 읽는 중일 수 있음). 반환: 고친 파일 수."""
+    n = 0
+    d = datetime.datetime.strptime(start, '%Y%m%d').date()
+    last = datetime.datetime.strptime(end, '%Y%m%d').date()
+    while d <= last:
+        ds = d.strftime('%Y%m%d')
+        for path in list_picks_files(ds):
+            try:
+                with open(path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+            except Exception as e:
+                _log.error('3일간 등락률 소급: 읽기 실패 %s: %s', path, e)
+                continue
+            hhmm = _hhmm_of(path)
+            for key in ('picks', 'foreign_surge'):
+                for row in data.get(key) or []:
+                    if isinstance(row, dict) and row.get('stock_code'):
+                        row['run3_pct'] = _run3_pct(row['stock_code'], d.isoformat(), hhmm, row.get('current_price'))
+            tmp = path + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+            n += 1
+        d += datetime.timedelta(days=1)
+    return n
 
 
 def _fixed_list_flow(now: datetime.datetime, picks: List[Dict]) -> Optional[Dict[str, Dict]]:
