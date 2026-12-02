@@ -307,7 +307,7 @@ PICKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 PICKS_BUY_LABELS = ('적극매수', '매수', '관심')   # v2 라벨 중 자동매수할 것 = 추천 상위 MAX_N개 전체(2026-11-29 10→8).
                            # 2026-11-14 적극매수만 → 전체(사용자 요청). 2년 슬롯 시뮬(10종목, 10일 보유,
                            # 손절 없음)에서 상위10 전체 월 +2.7% vs 적극매수만 +0.7%. 다만 종목별 분석에선
-                           # 반대(8점↑ 시장 대비 +1.18%p vs 상위10 +0.87%p)라 둘 다 오차 범위 — 모의 실측으로 판단.
+                           # 반대(예전 10점 만점 기준 8점↑ = 새 4점↑, 시장 대비 +1.18%p vs 상위10 +0.87%p)라 둘 다 오차 범위 — 모의 실측으로 판단.
 PICKS_MAX_AGE_MIN = 30             # 추천 파일이 이보다 오래됐으면 v2 쪽 후보는 쓰지 않는다(체크 종목만 산다)
 PKL_DIR = r'C:\my-project\AutoSales.py\data\pickle'
 _LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'logs', 'kiwoom_trading')
@@ -445,8 +445,12 @@ def get_v2_buy_candidates() -> List[Dict]:
             for p in picks.get('picks', []):
                 if p.get('label') in PICKS_BUY_LABELS:
                     cd = str(p.get('stock_code') or '').zfill(6)
+                    # 2026-12-02 점수 5점 만점(조건당 0.5점). 'points_max'가 없는 예전(10점 만점) 파일은 ÷2로 환산
+                    pts = float(p.get('points') or 0)
+                    if picks.get('points_max') is None:
+                        pts /= 2
                     cands[cd] = {'stk_cd': cd, 'stk_nm': p.get('stock_name'),
-                                 'src': f"v2 {p.get('label')} {p.get('points')}점", 'points': p.get('points') or 0}
+                                 'src': f"v2 {p.get('label')} {pts:g}점", 'points': pts}
 
     from app.repository.stocks.stocks import get_reserved_stock_codes
     try:

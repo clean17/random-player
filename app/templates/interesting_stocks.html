@@ -2595,11 +2595,20 @@
         // silent: 자동 갱신(2026-12-02) — '불러오는 중...'/실패 문구를 띄우지 않고 조용히 바꾼다.
         const statusEl = document.getElementById('ms-picks-status');
         if (statusEl && !silent) statusEl.textContent = '불러오는 중...';
+        // 2026-12-02: 날짜를 바꾸면 이전 날짜의 '정규장 마감 후 참고' 표가 새 응답이 올 때까지 남아 있었다 → 바로 숨긴다.
+        // 또 늦게 도착한 이전 요청(자동 갱신 포함)이 새 날짜 화면을 덮어쓰지 않게 요청 번호로 걸러낸다.
+        const seq = ++msPicksLoadSeq;
+        if (!silent || dateStr !== msPicksShownDate) {
+            const acBlock = document.getElementById('ms-after-close-block');
+            if (acBlock) acBlock.style.display = 'none';
+        }
         try {
             const url = dateStr ? `/stocks/interest/data/picks?date=${dateStr}` : '/stocks/interest/data/picks';
             const res = await fetch(url);
             if (!res.ok) throw new Error('요청 실패');
             const data = await res.json();
+            if (seq !== msPicksLoadSeq) return;   // 더 새 요청이 있다 — 이 응답은 버린다
+            msPicksShownDate = dateStr;
             renderInterestPicks(data, dateStr);
             // 2026-12-02: 마지막으로 화면을 갱신한 시각 + 자동 갱신 주기 표기 (짧게 강조했다가 원래 색으로)
             const refreshedEl = document.getElementById('ms-picks-refreshed');
@@ -2623,6 +2632,8 @@
     // 서버 추천은 5분마다 생성되지만 수급·현재가 등 표시값이 더 자주 바뀐다. 숨겨진 브라우저 탭/다른 탭은 건너뛴다.
     const PICKS_REFRESH_INTERVAL_MS = 30 * 1000;
     let msPicksRefreshing = false;
+    let msPicksLoadSeq = 0;          // loadInterestPicks 요청 번호(늦게 온 이전 응답 무시용)
+    let msPicksShownDate;            // 지금 화면에 그려진 날짜(yyyymmdd 또는 비어 있음)
     let msNextPicksRefreshAt = 0;
 
     // 지수·환율(표시용 부가 정보) — 실패해도 추천 표에는 영향 없다. 내 종목 탭과 같은 /kiwoom/market-index 사용.
@@ -2678,7 +2689,7 @@
     // 2026-11-29: 등급 먼저 묶던 규칙 폐지(사용자 결정) — 수급 강등이 장중 잠정치 기준이라 없앴고(job/interest_stock_picks.py _label),
     // 등급 우선 정렬은 ★4.0(수급 강등 '관심')이 ★3.5 '매수' 아래로 가서 순서가 틀린 것처럼 보였다. 이제 '추천' 헤더 정렬은 점수순이고,
     // 기본 정렬은 서버 순서(점수 → 60일 고가 근접 = 실제 순위)를 그대로 쓴다.
-    const msPickScore = p => Number(p.points ?? (p.score != null ? p.score * 10 : -Infinity));
+    const msPickScore = p => Number(p.points ?? (p.score != null ? p.score * 5 : -Infinity));
     const MS_PICKS_SORT_GETTERS = {
         label: msPickScore,
         upside_tier: msPickScore,
@@ -2765,7 +2776,7 @@
         const at = ac.generated_at ? new Date(ac.generated_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '-';
         const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
         document.getElementById('ms-after-close-rule').innerHTML =
-            `${at} 회차 기준. 15:30 이후 동시호가·애프터마켓 가격이 반영된 결과라 백테스트(15:20 신호 → 당일 종가 매수)와 맞지 않아 매수 목록에 넣지 않습니다.`
+            `${at} 회차 기준. 16:00 이후 동시호가·애프터마켓 가격이 반영된 결과라 백테스트(15:20 신호 → 당일 종가 매수)와 맞지 않아 매수 목록에 넣지 않습니다.`
             + (dropped.length ? `<br>15:20 목록에서 빠진 종목: ${dropped.map(d => esc(d.stock_name || d.stock_code)).join(', ')}` : '');
         if (!rows.length) {
             tbody.innerHTML = msEmptyRowHtml('#table-after-close', '15:20 이후 새로 들어온 종목이 없어요');
@@ -2775,12 +2786,12 @@
     }
 
     // 2026-11-29: 참고 표(외국인 지분율 급증·첫 급등)는 추천 점수 2.0(5점 만점) 미만을 화면에서 뺀다
-    // (외국인 급증 처음 1.0 → 같은 날 2.0, 첫 급등도 같은 기준) — v2 points(0~10) 4 미만. 점수가 없으면(구버전) 그대로 둔다.
+    // (외국인 급증 처음 1.0 → 같은 날 2.0, 첫 급등도 같은 기준) — v2 points(5점 만점) 2.0 미만. 점수가 없으면(구버전) 그대로 둔다.
     // ⚠️ 외국인 급증은 서버가 지분율 변화 상위 FOREIGN_SURGE_LIST_N(20)개만 저장하므로, 뺀 만큼 20개보다 적게 보일 수 있다.
     const MS_SUB_MIN_SCORE5 = 2.0;
     function msMinScoreRows(rows) {
         if (rows == null) return null;   // 2026-11-14 이전 파일엔 없음(null) — 블록 자체를 숨긴다
-        return rows.filter(r => r.points == null || Number(r.points) / 2 >= MS_SUB_MIN_SCORE5);
+        return rows.filter(r => r.points == null || Number(r.points) >= MS_SUB_MIN_SCORE5);
     }
     function msForeignSurgeRows(data) { return msMinScoreRows(data.foreign_surge); }
     function msFirstJumpRows(data) { return msMinScoreRows(data.first_jump); }
@@ -2801,7 +2812,7 @@
     // 추천 표(msPicksSort)와 같은 규칙: 같은 헤더를 다시 누르면 방향 반전, 다른 헤더면 내림차순부터.
     // 정렬 상태는 표마다 따로 두고, 날짜를 바꿔 다시 불러와도 유지한다. 값이 없으면 내림차순에서 맨 뒤.
     const MS_SUB_SORT_GETTERS = {
-        score: r => Number(r.points ?? (r.score != null ? r.score * 10 : -Infinity)),
+        score: r => Number(r.points ?? (r.score != null ? r.score * 5 : -Infinity)),
         today_price_change_pct: r => Number(r.today_price_change_pct ?? -Infinity),
         current_trading_value: r => Number(r.current_trading_value ?? -Infinity),
         trading_value_change_pct: r => Number(r.trading_value_change_pct ?? -Infinity),
@@ -3083,14 +3094,14 @@
         });
     }
 
-    // 점수 표시는 5점 만점 소수 1자리(2026-11-16 사용자 요청). v2 points(0~10) → points/2.
+    // 점수 표시는 5점 만점 소수 1자리(2026-11-16 사용자 요청). 2026-12-02부터 서버 points 자체가 5점 만점(예전 파일은 서버가 ÷2로 환산해 내려준다).
     // 2026-11-29: 위 추천 칸과 같은 '★ 4.5' 모양으로(헤더도 'v2 점수(5점)' → '점수')
     function msScore5(points) {
-        return points == null ? '-' : `★ ${(Number(points) / 2).toFixed(1)}`;
+        return points == null ? '-' : `★ ${Number(points).toFixed(1)}`;
     }
 
     // 추천 칸: '적극매수 (★ 4.5)'. 상승여력 칸은 등급에서 파생돼 내용이 같아서 2026-11-16 합쳤다.
-    // score는 v1(~2026-11-13 파일)·v2 모두 0~1이라 ×5로 5점 만점이 된다(v2 score = points/10).
+    // score는 v1(~2026-11-13 파일)·v2 모두 0~1이라 ×5로 5점 만점이 된다(v2 score = points/5).
     // 툴팁: v2는 서버의 label_note(강등 사유)+score_detail(충족/미충족 조건),
     //       v1은 점수 0.70 이상인데 '매수'면 수급 조건(STRONG_FLOW_MIN)으로 한 단계 내려간 것.
     function msLabelCellHtml(p) {
@@ -4304,7 +4315,7 @@
     // 사후 측정에서 D+5가 적극매수 -1.48% / 매수 -2.84% / 관심 -3.98%(시장 중앙값 -1.51%)로
     // 추천 전체에 매수 근거가 없었고, 그나마 덜 나빴던 적극매수(점수 0.70↑ + 외·기 순매수 3%↑)만
     // 일괄 예약 대상으로 남긴다. 개별 체크 버튼은 그대로라 '매수' 종목도 손으로는 예약할 수 있다.
-    // 같은 날 v2 재설계 후 적극매수 = 10개 조건 중 8점↑ & 외국인·기관 동시 순매도 아님
+    // 같은 날 v2 재설계 후 적극매수 = 10개 조건 중 4점↑(5점 만점, 조건당 0.5점; 당시엔 8점/10점 만점) & 외국인·기관 동시 순매도 아님
     // (job/interest_stock_picks.py docstring).
     // 외국인·기관 순매수가 둘 다 음수(매도 우위)인 종목은 제외한다. 값이 없는(null, 예: 장중
     // 기관 집계 전) 쪽이 있으면 판단 불가 → 제외하지 않는다.

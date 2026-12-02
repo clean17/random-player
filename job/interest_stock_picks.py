@@ -8,7 +8,7 @@
        pkl에 반영하면서 같이 쓴다(universe_snapshot.py). 이 잡이 pkl을 직접 열지 않는 건
        safe_replace_pickle과의 파일 잠금 충돌(WinError 5) 때문이다.
     2) 유동성 유니버스(종가 1,000원↑, 20일 평균 거래대금 30억↑, 이력 150일↑; 하루 약 450~950종목, 2년 평균 약 620) 안에서
-       피처마다 그날 백분위를 매기고, 아래 CONDITIONS의 '적정 구간'에 들면 1점씩(0~10점).
+       피처마다 그날 백분위를 매기고, 아래 CONDITIONS의 '적정 구간'에 들면 조건당 0.5점씩(0~5점, 2026-12-02 10점→5점 만점).
     3) 게이트: 오늘 등락 4~12%(2026-11-14 8→10→12) + 오늘/최근 10일 고저폭이 직전 ATR의 4배 미만(폭발 제외).
     4) 점수순(동점은 60일 고가 근접순) 상위 MAX_N, MIN_POINTS점 이상만.
     5) 그 종목들만 외국인/기관 순매수(ka10059)와 뉴스를 조회해 표시하고, 등급을 매긴다.
@@ -128,13 +128,17 @@ CONDITIONS: List[Tuple[str, float, float, str]] = [
     ('ma60_gap', 0.00, 0.80, '60일선 과열 아님'),
 ]
 
-MIN_POINTS = 6        # 이 점수 미만은 노출하지 않는다(별점 ★3.0 이상).
+# 점수는 5점 만점(2026-12-02 사용자 요청 — 예전엔 내부 0~10점을 화면에서만 ÷2로 보여줬다). 조건 하나 = 0.5점.
+# 예전(10점 만점) 값과의 환산: 새 점수 = 예전 점수 / 2. 예전 파일은 _normalize_points가 읽을 때 환산한다.
+POINT_PER_CONDITION = 0.5
+POINTS_MAX = 5.0      # 파일에 'points_max'로 남긴다 — 없으면 예전(10점 만점) 파일
+MIN_POINTS = 3.0      # 이 점수 미만은 노출하지 않는다(예전 6점, ★3.0 이상).
 # 2026-11-29 5 → 6(사용자 결정). 2년 재현(24.9~26.11, 당일 종가 진입, 10일, 시장 대비 P1/P2/P3)에서
 #   (9/14 이후는 공식 등락률·정규장 종가로 다시 계산 — job/backfill_kr_official_close.py, 2026-11-29)
 #   5점 종목: -2.18 / -0.93 / +0.27%p (232건). P1·P2는 뚜렷한 음수, P3는 표본이 작고 0 근처.
 #   상위10 전체: 5점↑ +1.01/+0.79/-0.31%p(전체 +0.79) → 6점↑ +1.16/+0.87/-0.36%p(전체 +0.90), 하루 평균 9.4 → 9.1종목.
 #   (처음엔 20:00 종가 기준 pkl로 계산해 P3 5점 -1.11%p로 '세 기간 모두 음수'라 적었는데, 정확한 값으로는 아니었다.)
-#   (수급 강등도 2026-11-29 폐지돼 이제 '관심' 등급은 나오지 않는다 — 6~7점 매수, 8점↑ 적극매수.)
+#   (수급 강등도 2026-11-29 폐지돼 이제 '관심' 등급은 나오지 않는다 — 3~3.5점 매수, 4점↑ 적극매수.)
 MAX_N = 8             # 최종 노출 상한
 # 2026-11-29 10 → 8(사용자 결정). 2년 재현(24.9~26.11, 정규장 값·공식 등락률, 당일 종가 진입 10일, 유동성 유니버스 평균 대비,
 #   scratchpad rs/panel.py·topn_sector.py): 상위10 +1.18/+0.82/+0.09%p(전체 +0.92, t 3.02) → 상위8 +1.39/+1.05/+0.15%p
@@ -147,9 +151,12 @@ MAX_N = 8             # 최종 노출 상한
 # 화면은 그날 15:20 이후엔 이 회차 결과를 '확정 목록'으로 보여주고 이후 변경분은 '정규장 마감 후 참고'로 따로 보여준다
 # (load_display_picks). fire(15:21)는 원래 15:20 파일을 사므로 동작 변화 없음.
 FREEZE_HHMM = '1520'
+# 2026-12-02 '정규장 마감 후 참고' 표는 16:00 회차부터 보여준다(사용자 요청). 15:25~15:55 회차는 동시호가·애프터마켓 가격이
+# 막 섞이는 구간이라 값이 흔들려서, 16:00 이전엔 확정 목록만 보이고 after_close는 붙이지 않는다(과거 날짜는 파일이 20:30까지 있어 그대로 보인다).
+AFTER_CLOSE_SHOW_HHMM = '1600'
 CANDIDATE_LOG_N = 60  # 사후 검증용으로 남길 후보 수(게이트 통과자 점수순)
-STRONG_POINTS = 8     # 적극매수 경계(8~9점 초과 +1.0~+1.4%p, 하락확률 0.88~0.91배)
-BUY_POINTS = 6        # 매수 경계
+STRONG_POINTS = 4.0   # 적극매수 경계(예전 8~9점 = 새 4~4.5점, 초과 +1.0~+1.4%p, 하락확률 0.88~0.91배)
+BUY_POINTS = 3.0      # 매수 경계(예전 6점)
 
 # 2026-10-05: ka10059의 기관 순매수는 장중엔 일부 종목만 잠정치가 나오고 나머지는 0으로 온다.
 # 추천 이력 실측(9/23~10/2) 기관=0 비율: 10시대 33~37%, 13시대 18~28%, 15시대 6~16%, 16시 이후 1%.
@@ -239,7 +246,7 @@ def _first_jump_list(uni: pd.DataFrame, pick_codes: List[str], fhold: Optional[p
             'trading_value_change_pct': round(_num(r.tvr) * 100, 0) if _num(r.tvr) is not None else None,
             'current_trading_value': _num(r.today_tv),   # 2026-11-29 화면 거래대금 칸용. 이전 파일엔 없음
             'clv': _num(r.clv, 2), 'ma60_gap': _num(r.ma60_gap, 1),
-            'points': int(r.points), 'in_picks': r.code in pick_codes,
+            'points': _pts(r.points), 'in_picks': r.code in pick_codes,
             **_foreign_info(fhold, r.code),
         })
     return out
@@ -294,12 +301,12 @@ def score_universe(rows: List[Dict], today_iso: str) -> pd.DataFrame:
             & (df['amt20'] >= UNIVERSE_MIN_AMT20)].copy()
     if df.empty:
         return df
-    df['points'] = 0
+    df['points'] = 0.0
     met = []
     for feat, lo, hi, _desc in CONDITIONS:
         pct = df[feat].rank(pct=True)
         ok = (pct >= lo) & (pct <= hi)
-        df['points'] += ok.astype(int)
+        df['points'] += ok.astype(float) * POINT_PER_CONDITION
         met.append(ok.rename(feat))
     df['met'] = pd.concat(met, axis=1).apply(lambda r: [f for f, v in r.items() if v], axis=1)
     df['hi60_pct'] = df['hi60'].rank(pct=True)
@@ -309,7 +316,7 @@ def score_universe(rows: List[Dict], today_iso: str) -> pd.DataFrame:
     return df
 
 
-def _label(points: int, both_selling: bool) -> Tuple[str, Optional[str]]:
+def _label(points: float, both_selling: bool) -> Tuple[str, Optional[str]]:
     """(등급, 화면 툴팁용 메모). 등급은 점수로만 정한다.
 
     2026-11-29 '외국인·기관 둘 다 순매도면 관심으로 강등' 폐지(사용자 결정). 근거였던 -3.11%p(47건)는 장 마감 후
@@ -321,6 +328,24 @@ def _label(points: int, both_selling: bool) -> Tuple[str, Optional[str]]:
     if both_selling:
         return base, '외국인·기관 모두 순매도(장중 잠정치, 등급에는 반영하지 않음)'
     return base, None
+
+
+def _pts(v) -> float:
+    """점수 저장용 — 0.5 단위라 float 오차 없이 그대로 두고 소수 1자리로 정리한다."""
+    return round(float(v), 1)
+
+
+def _normalize_points(data: Optional[Dict]) -> Optional[Dict]:
+    """2026-12-02 이전 파일(10점 만점, 'points_max' 없음)을 5점 만점으로 환산한다(points ÷ 2).
+    picks / candidates / foreign_surge / first_jump 의 points가 대상. 이미 5점 만점이면 그대로."""
+    if not data or data.get('points_max') is not None:
+        return data
+    for key in ('picks', 'candidates', 'foreign_surge', 'first_jump'):
+        for row in data.get(key) or []:
+            if isinstance(row, dict) and row.get('points') is not None:
+                row['points'] = round(float(row['points']) / 2, 1)
+    data['points_max'] = POINTS_MAX
+    return data
 
 
 def _upside_tier(label: str) -> str:
@@ -384,7 +409,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         f_net = flow.get('foreign') if flow else None
         i_net = flow.get('institution') if flow else None
         both_selling = f_net is not None and i_net is not None and f_net < 0 and i_net < 0
-        label, note = _label(int(r.points), both_selling)
+        label, note = _label(float(r.points), both_selling)
         today_tv = _num(r.today_tv)
         flow_ratio = None
         if flow and today_tv and today_tv > 0:
@@ -403,8 +428,8 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
             # 장중 기관 미집계(화면에 '집계 전'). 조회 실패(flow None)와 구분한다
             'institution_pending': bool(flow and i_net is None and inst_pending_window),
             'flow_ratio': flow_ratio,
-            'points': int(r.points),
-            'score': round(int(r.points) / len(CONDITIONS), 2),
+            'points': _pts(r.points),
+            'score': round(float(r.points) / POINTS_MAX, 2),
             'score_detail': '충족: ' + ', '.join(_DESC[f] for f in r.met) + ' / 미충족: '
                             + ', '.join(desc for f, desc in _DESC.items() if f not in r.met),
             'label': label,
@@ -430,7 +455,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
                 # 2026-11-29: 화면 표에 거래대금·거래대금 증가율 칸 추가(추천 표와 같은 정의). 이전 파일엔 없음
                 'current_trading_value': _num(ur['today_tv']),
                 'trading_value_change_pct': round(tvr_s * 100, 0) if tvr_s is not None else None,
-                'points': int(ur['points']), 'in_picks': code in codes,
+                'points': _pts(ur['points']), 'in_picks': code in codes,
                 'foreign_hold_ratio': _num(fr['hold'], 2), 'foreign_hold_chg5': _num(fr['chg5'], 2),
                 'foreign_net5_eok': _num(fr['net5_eok'], 0), 'foreign_flow_date': fr['date'],
             })
@@ -440,7 +465,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
     candidates_log = []
     for r in gated.head(CANDIDATE_LOG_N).itertuples():
         item = {'stock_code': r.code, 'stock_name': r.name, 'current_price': _num(r.close),
-                'points': int(r.points), 'picked': r.code in picked}
+                'points': _pts(r.points), 'picked': r.code in picked}
         for c in feat_cols:
             item[c] = _num(getattr(r, c), 4)
         candidates_log.append(item)
@@ -449,6 +474,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
     result = {
         'generated_at': now.isoformat(timespec='seconds'),
         'scheme': 'v2',
+        'points_max': POINTS_MAX,                  # 5점 만점(없으면 예전 10점 만점 파일 — _normalize_points)
         'snapshot_at': snap['generated_at'],
         'candidate_count': int(len(uni)),          # 오늘 유동성 유니버스 크기
         'prescreened_count': int(len(gated)),      # 게이트(등락 4~12%, 폭발 제외) 통과 수
@@ -465,7 +491,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
                        '%d개 조건으로 채점해(★ 5점 = %d개 모두 충족) %.1f점 이상 상위 %d개를 보여주는 참고용 순위입니다. '
                        '2년 백테스트(장 마감 신호 → 당일 종가 매수, 10일 보유) 기준 시장 평균 대비 +1.1%%p(기간별 +0.2~+1.4%%p)였고, '
                        '장중 결과는 그날 일부 데이터 기준이라 검증되지 않았습니다. 실제 매수 여부와 손익 책임은 본인에게 있습니다.') % (
-            CHG_MIN, CHG_MAX, len(CONDITIONS), len(CONDITIONS), MIN_POINTS / 2, MAX_N),
+            CHG_MIN, CHG_MAX, len(CONDITIONS), len(CONDITIONS), MIN_POINTS, MAX_N),
     }
 
     day_dir = picks_day_dir(now.strftime('%Y%m%d'))
@@ -476,7 +502,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
     with open(os.path.join(_OUT_DIR, 'latest.json'), 'w', encoding='utf-8') as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
 
-    _log.info('관심종목 추천(v2) 생성: 유니버스 %d -> 게이트 %d -> %d점↑ %d -> 최종 %d건 '
+    _log.info('관심종목 추천(v2) 생성: 유니버스 %d -> 게이트 %d -> %g점↑ %d -> 최종 %d건 '
               '(스냅샷 %s, %.0f분 전, 소요 %.1f초)',
               len(uni), len(gated), MIN_POINTS, len(qualified), len(picks),
               snap['generated_at'], age_min, time.perf_counter() - started)
@@ -486,7 +512,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
 def log_config():
     """서버 시작 시 실제 적용 값을 한 줄로 남긴다(재시작 후 새 값 반영 확인용)."""
     _log.info('[config] interest_stock_picks v2: 스케줄 %s [%s], 등락 %.0f~%.0f%%, 폭발 %.0f배 미만, 유니버스 종가 %d↑ 20일거래대금 %.0f억↑, '
-              '점수 %d점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %d점↑/매수 %d점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d), '
+              '점수(5점 만점) %g점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %g점↑/매수 %g점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d), '
               '첫 급등=+%.0f~%.0f%%/직전%d일 8%%↑없음/60일이격 하위%.0f%%/종가위치 %.1f↑, 조건=%s',
               SCHEDULE_DESC, ' '.join('%sh:%sm' % (h, m) for _, h, m in SCHEDULE_CRONS),
               CHG_MIN, CHG_MAX, EXPLODE_X, UNIVERSE_MIN_CLOSE, UNIVERSE_MIN_AMT20 / 1e8,
@@ -514,7 +540,7 @@ def load_latest_picks() -> Optional[Dict]:
         return None
     try:
         with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
+            return _normalize_points(json.load(f))
     except Exception as e:
         _log.error('관심종목 추천 로드 실패: %s', e)
         return None
@@ -579,7 +605,7 @@ def _hhmm_of(path: str) -> str:
 def _read_json(path: str) -> Optional[Dict]:
     try:
         with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
+            return _normalize_points(json.load(f))
     except Exception as e:
         _log.error('관심종목 추천 로드 실패(%s): %s', path, e)
         return None
@@ -612,7 +638,7 @@ def load_display_picks(date_str: str) -> Optional[Dict]:
         return latest
     main['fixed'] = True
     main['fixed_hhmm'] = _hhmm_of(before[-1])
-    if latest is not None:
+    if latest is not None and _hhmm_of(latest_path) >= AFTER_CLOSE_SHOW_HHMM:
         main_codes = [p.get('stock_code') for p in main.get('picks') or []]
         latest_picks = latest.get('picks') or []
         latest_codes = [p.get('stock_code') for p in latest_picks]
@@ -640,7 +666,7 @@ def load_picks_for_date(date_str: str) -> Optional[Dict]:
     path = files[-1]
     try:
         with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
+            return _normalize_points(json.load(f))
     except Exception as e:
         _log.error('관심종목 추천 로드 실패(%s): %s', date_str, e)
         return None
