@@ -710,6 +710,12 @@ function renderTradingCards(rows, section, tableName) {
         btnL.disabled = idx <= 0;
         btnR.disabled = idx >= rows.length - 1;
 
+        // 즐겨찾기 탭: 헤더의 'N건'을 '현재 / 전체건'으로 보여준다
+        if (tableName === 'table-favorite' && countEl) {
+            const cur = Math.min(rows.length, Math.max(0, idx) + 1);
+            countEl.textContent = `${cur} / ${rows.length}건`;
+        }
+
         leftCarouselBtn = btnL;
         rightCarouselBtn = btnR;
 

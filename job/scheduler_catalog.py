@@ -151,6 +151,14 @@ JOB_INFO: Dict[str, Dict] = {
         what='그날 15:21 매수용으로 체크한 자동매수 대상(reserved)을 전부 해제한다.',
         reads=[], writes=['DB reserved 체크']),
 
+    'cleanup_low_volume_favorites': dict(
+        group='관심·추천', title='저거래대금 즐겨찾기 해제',
+        script=RP + r'\job\batch_process.py cleanup_low_volume_favorites()',
+        what='평일 21:00. 즐겨찾기 종목 중 오늘 거래대금(종가×거래량) 10억 이하이고 직전 5거래일 평균 20억 이하인 종목을 '
+             '해제한다. pkl에 오늘 행이 없으면 판단하지 않고 둔다.',
+        reads=[_PKL + ' (읽기만)', 'DB favorite_stocks'],
+        writes=['DB favorite_stocks.flag = false']),
+
     # ── 자동매매 ──
     'run_v8_screen': dict(
         group='자동매매', title='v8 매수 후보 스크리닝 (실전)',

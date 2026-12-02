@@ -691,6 +691,56 @@ def clear_reserved_stocks_daily():
         _log.error(f'clear_reserved_stocks_daily 실패: {e}')
 
 
+# ── 거래대금 낮은 즐겨찾기 자동 해제 (2026-12-02 사용자 요청) ───────────────────────────
+FAV_CLEAN_TODAY_MAX = 1_000_000_000      # 오늘 거래대금 10억 이하 AND
+FAV_CLEAN_AVG5_MAX = 2_000_000_000       # 직전 5거래일 평균 거래대금 20억 이하 -> 즐겨찾기 해제
+FAV_CLEAN_PKL_DIR = r"C:\my-project\AutoSales.py\data\pickle"
+
+
+def log_favorite_cleanup_config():
+    from auto_trading.kiwoom_trailing_stop import _log
+    _log.info(f'[즐겨찾기 정리] 평일 21:00 — 오늘 거래대금 {FAV_CLEAN_TODAY_MAX // 100_000_000}억 이하 AND '
+              f'직전 5거래일 평균 {FAV_CLEAN_AVG5_MAX // 100_000_000}억 이하면 즐겨찾기 해제 (거래대금=종가×거래량, pkl 기준)')
+
+
+def cleanup_low_volume_favorites():
+    """평일 21:00 — 즐겨찾기 중 오늘 거래대금 10억 이하이고 직전 5거래일 평균 20억 이하인 종목을 해제한다.
+    거래대금 = 종가×거래량(애프터마켓 포함, 추천종목 v2 amt20과 같은 정의). 21:00엔 20:40 공식값 반영이 끝난 뒤다.
+    pkl에 오늘 행이 없거나(휴장·거래정지·수집 실패) 이력이 6거래일 미만이면 판단 근거가 없어 건너뛴다(해제 안 함)."""
+    import datetime as _dt
+    import pandas as pd
+    from auto_trading.kiwoom_trailing_stop import _log
+    try:
+        from auto_trading.kiwoom_api import is_krx_business_day
+        today = _dt.date.today()
+        if not is_krx_business_day(today):
+            return
+        from app.repository.stocks.stocks import get_all_favorite_stock_codes, clear_favorite_stocks_by_codes
+        codes = sorted(get_all_favorite_stock_codes())
+        remove, skipped = [], []
+        for code in codes:
+            try:
+                df = pd.read_pickle(os.path.join(FAV_CLEAN_PKL_DIR, f'{code}.pkl'))
+                df = df[~df.index.duplicated(keep='last')].sort_index()
+                if len(df) < 6 or df.index[-1].date() != today:
+                    skipped.append(code)
+                    continue
+                amt = (df['종가'] * df['거래량']).astype(float)
+                t_amt, avg5 = float(amt.iloc[-1]), float(amt.iloc[-6:-1].mean())
+                if pd.isna(t_amt) or pd.isna(avg5):
+                    skipped.append(code)
+                    continue
+                if t_amt <= FAV_CLEAN_TODAY_MAX and avg5 <= FAV_CLEAN_AVG5_MAX:
+                    remove.append((code, t_amt, avg5))
+            except Exception:
+                skipped.append(code)
+        n = clear_favorite_stocks_by_codes([c for c, _, _ in remove])
+        detail = ', '.join(f'{c}(오늘 {t / 1e8:.1f}억/5일 {a / 1e8:.1f}억)' for c, t, a in remove)
+        _log.info(f'[즐겨찾기 정리] 대상 {len(codes)}종목 중 {n}건 해제, 판단 불가(오늘 행 없음 등) {len(skipped)}건. {detail}')
+    except Exception as e:
+        _log.error(f'cleanup_low_volume_favorites 실패: {e}')
+
+
 def mark_kiwoom_flow_exits():
     """평일 20:35 (모의 프로세스) — 오늘 fire 매수 종목의 확정 수급이 외국인·기관 둘 다 순매도면
     다음 거래일 시가 매도로 표시한다(2026-11-30). 근거는 kiwoom_trailing_stop.FLOW_EXIT_ENABLED 주석."""

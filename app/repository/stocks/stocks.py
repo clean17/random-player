@@ -184,6 +184,28 @@ def upsert_favorite_stocks(stock: "StockDTO", conn=None) -> Tuple[Optional[int],
         return (row[0], row[1]) if row else (None, None)
 
 
+@db_transaction
+def get_all_favorite_stock_codes(conn=None) -> set:
+    """flag=true인 즐겨찾기 종목코드 전체(사용자 무관) — 배치 잡 전용(로그인 세션 없음, 단일 사용자 계좌)."""
+    with conn.cursor() as cur:
+        cur.execute("select distinct stock_code from favorite_stocks where flag = True;")
+        return {str(r[0]).zfill(6) for r in cur.fetchall() if r[0]}
+
+
+@db_transaction
+def clear_favorite_stocks_by_codes(codes, conn=None) -> int:
+    """주어진 종목코드의 즐겨찾기를 모든 사용자에 대해 flag=false로 해제 — 배치 전용."""
+    codes = list(codes)
+    if not codes:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE favorite_stocks SET updated_at = now(), flag = False "
+            "WHERE flag = True AND stock_code = ANY(%s);",
+            (codes,))
+        return cur.rowcount
+
+
 # ── reserved_stocks (자동매수 대상으로 직접 체크한 종목) ─────────────────────
 # favorite_stocks와 동일 구조(id/created_at/updated_at/user_id/stock_code/flag,
 # (stock_code, user_id) 유니크). 즐겨찾기는 '보기 편하려고' 담는 것이고,

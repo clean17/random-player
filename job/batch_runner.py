@@ -18,7 +18,7 @@ from job.batch_process import predict_stock_graph, find_stocks, find_low_stocks,
     run_v8_screen, run_v8_buy, run_v8_exit, run_v8_eod, fetch_us_stock_data, \
     predict_kr_stocks_lgbm, predict_us_stocks_lgbm, recalibrate_v1_filters, \
     refresh_kr_lgbm_gallery, refresh_us_lgbm_gallery, collect_investor_flow, refresh_krx_holidays_job, \
-    clear_reserved_stocks_daily, mark_kiwoom_flow_exits
+    clear_reserved_stocks_daily, mark_kiwoom_flow_exits, cleanup_low_volume_favorites, log_favorite_cleanup_config
 from job.buy_lotto import async_buy_lotto
 # utils패키지의 모듈을 임포트
 from job.compress_file import compress_directory_to_zip
@@ -949,6 +949,16 @@ def create_scheduler():
         replace_existing=True,
     )
 
+    # 20) 거래대금 낮은 즐겨찾기 해제 — 평일 21:00 (2026-12-02 사용자 요청).
+    #     오늘 거래대금 10억 이하 AND 직전 5거래일 평균 20억 이하. 20:40 정규장 공식값 반영 이후라 pkl이 확정된 뒤다.
+    scheduler.add_job(
+        cleanup_low_volume_favorites,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=21, minute=0),
+        id="cleanup_low_volume_favorites",
+        executor="io",
+        replace_existing=True,
+    )
+    log_favorite_cleanup_config()
 
     ####################################################################
 
