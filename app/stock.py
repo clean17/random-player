@@ -157,7 +157,11 @@ def get_interesting_stocks():
     data = request.json
     date = data.get("date")
     target = data.get("target") or 'interest'
-    stocks = get_interest_stocks(date, date, "normal", target_value=target)
+    try:
+        stocks = get_interest_stocks(date, date, "normal", target_value=target)
+    except ValueError as e:
+        # 2026-12-02: 지원하지 않는 target(예: 'interestv2' 오타)은 서버 오류가 아니라 잘못된 요청이다 — 500 대신 400
+        return {"status": "error", "message": str(e)}, 400
     return stocks
 
 @stock.route("/interest/data/fire", methods=["POST"])
@@ -166,7 +170,10 @@ def get_interesting_stocks_info():
     date = data.get("date")
     endDate = data.get("endDate", datetime.today())
     target_value = data.get("target") or 'interest'
-    stocks = get_interest_stocks_info(date, endDate, target_value=target_value)
+    try:
+        stocks = get_interest_stocks_info(date, endDate, target_value=target_value)
+    except ValueError as e:   # 지원하지 않는 target — 서버 오류가 아니라 잘못된 요청(400)
+        return {"status": "error", "message": str(e)}, 400
     return _attach_live_change_rate(stocks)
 
 @stock.route("/interest/data/dates", methods=["GET"])
