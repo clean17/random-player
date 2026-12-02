@@ -136,9 +136,12 @@ JOB_INFO: Dict[str, Dict] = {
         script=RP + r'\job\interest_stock_picks.py',
         what='전 종목 스냅샷으로 10개 조건 점수를 매겨 6점(★3.0)↑ 상위 8개를 고르고, 외국인·기관 수급과 뉴스를 붙인다. '
              '스냅샷이 60분보다 오래되면 만들지 않는다. 화면은 15:20 회차를 그날 확정 목록으로 보여준다. '
-             '점수를 매기는 모집단(유니버스)은 아래 "추천종목 유니버스" 구역 참고.',
-        reads=[_SNAP, AS + r'\data\investor_flow.pkl', '키움 ka10059 (최대 10종목)', '토스 뉴스'],
-        writes=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json']),
+             '점수를 매기는 모집단(유니버스)은 아래 "추천종목 유니버스" 구역 참고. '
+             '추천·외국인 급증(★2.0↑) 종목은 오늘 그래프(실시간 탭과 같은 이미지)가 없으면 AutoSales 5-1_generate_picks_graph.py로 '
+             '만든다(화면 추천 점수 칸 그래프 버튼용).',
+        reads=[_SNAP, AS + r'\data\investor_flow.pkl', '키움 ka10059 (최대 10종목)', '토스 뉴스', _PKL + ' (그래프용, 읽기만)'],
+        writes=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json',
+                r'F:\interest_stocks\{년}\{월}\{일}\{날짜} {종목명} [{코드}].webp — 없을 때만']),
     'recalibrate_v1_filters': dict(
         group='관심·추천', title='v1 변동성 컷 분기 재보정',
         script=AS + r'\job\recalibrate_v1_filters.py',

@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="/static/css/style.css?v={{ version }}">
     <link rel="stylesheet" href="/static/css/interest_stocks.css?v={{ version }}">
     <link rel="stylesheet" href="/static/css/carousel.css?v={{ version }}">
+    <link rel="stylesheet" href="/static/css/close_button.css?v={{ version }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"> <!-- 닫기 X 아이콘(fa-times) -->
     <style>
         /* .btn-main/.btn-secondary 배경색은 원래 post.css가 정의하는데 이 페이지는 post.css를
            안 불러온다. 배경색이 없으면 style.css의 범용 button 규칙(기본 #0056b3, 호버
@@ -412,6 +414,17 @@
         .mystocks-buy-row button { flex: 0 0 auto; white-space: nowrap; }
         .ms-positive { color: #d32f2f; }
         .ms-picks-score { color: #888; font-size: 0.9em; }   /* 상승여력 칸의 점수 */
+        /* 추천종목 그래프 버튼 + 보기 창 (2026-12-03) */
+        .ms-graph-btn { border: none; background: none; padding: 0 2px; margin-left: 2px; cursor: pointer; color: #777; vertical-align: middle; line-height: 1; }
+        .ms-graph-btn:hover { color: #1a73e8; }
+        #ms-graph-overlay { display: none; position: fixed; inset: 0; z-index: 100000; /* 상단바(.top-bar, z-index 10000)보다 위 */ background: rgba(0,0,0,.65); align-items: center; justify-content: center; padding: 4px; }
+        #ms-graph-overlay .ms-graph-box { position: relative; background: #fff; border-radius: 14px; width: min(95vw, 1500px); max-height: 98vh; overflow: hidden; box-sizing: border-box; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+        #ms-graph-overlay .ms-graph-scroll { max-height: 98vh; overflow-x: hidden; overflow-y: auto; padding: 10px 12px; box-sizing: border-box; border-radius: 14px; }
+        #ms-graph-overlay .ms-graph-head { margin: 0 44px 8px 2px; font-weight: 600; }
+        /* 닫기 X는 공통 close_button.css(.crop-x)를 쓰되 위치를 화면이 아니라 모달 우상단으로, 흰 배경 위에서 보이게 어두운 색으로 덮어쓴다 */
+        #ms-graph-overlay .ms-graph-box .crop-x { position: absolute; top: 8px; right: 10px; z-index: 3; font-size: 1.5em; padding: 4px 9px; color: #333; opacity: .8; background: rgba(255,255,255,.75); border-radius: 50%; }
+        #ms-graph-overlay .ms-graph-box .crop-x:hover { opacity: 1; background: rgba(255,255,255,.95); }
+        #ms-graph-overlay .ms-graph-img { display: block; width: 100%; height: auto; margin: 0 auto; border-radius: 10px; }   /* 가로를 꽉 채우고 세로는 창 안에서 스크롤 */
         /* 추천 탭 아래 참고 목록(첫 급등/외국인 급증) — "검색 결과" 헤더와 같은 모양으로 구분 */
         .ms-sub-block { margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb; }
         .ms-sub-block .section-title { margin-bottom: 4px; }
@@ -2928,7 +2941,7 @@
         return `
         <tr>
           <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks) + msAiBadgeHtml(r.stock_code))}</td>
-          <td class="right">${msScore5(r.points)}</td>
+          <td class="right">${msScore5(r.points)} ${msGraphBtnHtml(r)}</td>
           ${msPicksPriceCellsHtml(r)}
           ${msChgTodayCellHtml(r)}
           ${msChgRun3CellHtml(r)}
@@ -3027,6 +3040,9 @@
         const countEl = document.getElementById('count');
         const picks = data.picks || [];
         lastInterestPicks = picks;   // "'적극매수' 전체 자동매수 예약" 버튼 + 헤더 정렬이 참조하는 원본(정렬 전) 목록
+        // 그래프 파일명 날짜: 추천을 만든 날(generated_at). 없으면 조회한 날짜/오늘.
+        msPicksGraphDate = data.generated_at ? String(data.generated_at).slice(0, 10).replace(/-/g, '')
+            : (requestedDate || `${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getDate()).padStart(2, '0')}`);
 
         // "검색 결과" 헤더의 건수 배지 — 관심종목/예측종목 등 다른 탭이 마지막으로 남겨둔
         // 값이 그대로 보이던 문제(2026-09-08) — 이 탭은 항상 top N(2026-11-29부터 8)이라 픽 개수로 갱신한다.
@@ -3076,6 +3092,51 @@
         if (isPastDate) loadPicksLivePrices(!!keepLive, [...picks, ...((data.after_close || {}).new_picks || []),
                                              ...(msFirstJumpRows(data) || []), ...(msForeignSurgeRows(data) || [])]);
     }
+
+    // ── 추천종목 그래프 버튼 (2026-12-03) — 추천 / 정규장 마감 후 참고 / 외국인 지분율 급증 표의 '추천 점수' 칸.
+    // 실시간 탭과 같은 이미지(/image/stock-graphs/interest/{YYYYMMDD} {종목명} [{코드}].webp)를 연다. 파일은 서버가 추천을 만들 때
+    // 없는 것만 만든다(job/interest_stock_picks.py ensure_pick_graphs) — 파일명 규칙을 바꾸면 양쪽을 같이 고칠 것.
+    let msPicksGraphDate = '';                   // 지금 보는 추천 목록의 날짜(YYYYMMDD) — renderInterestPicks가 채운다
+    const MS_GRAPH_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" '
+        + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>';
+    const msEscAttr = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+    function msGraphBtnHtml(r) {
+        if (!r || !r.stock_code || !r.stock_name) return '';
+        return `<button type="button" class="ms-graph-btn" data-code="${msEscAttr(r.stock_code)}" data-name="${msEscAttr(r.stock_name)}" `
+            + `title="그래프 보기" aria-label="그래프 보기">${MS_GRAPH_SVG}</button>`;
+    }
+    function msPickGraphUrl(code, name) {
+        return `https://chickchick.kr/image/stock-graphs/interest/${encodeURIComponent(`${msPicksGraphDate} ${name} [${code}].webp`)}`;
+    }
+    function msOpenPickGraph(code, name) {
+        let ov = document.getElementById('ms-graph-overlay');
+        if (!ov) {
+            ov = document.createElement('div');
+            ov.id = 'ms-graph-overlay';
+            ov.innerHTML = '<div class="ms-graph-box"><button type="button" class="crop-x" title="닫기 (Esc)"><i class="fas fa-times"></i></button>'
+                + '<div class="ms-graph-scroll"><div class="ms-graph-head"><span class="ms-graph-title"></span></div>'
+                + '<img class="ms-graph-img" alt="그래프" /></div></div>';
+            document.body.appendChild(ov);
+            const close = () => { ov.style.display = 'none'; ov.querySelector('.ms-graph-img').removeAttribute('src'); };
+            ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('.crop-x')) close(); });
+            document.addEventListener('keydown', e => { if (e.key === 'Escape' && ov.style.display !== 'none') close(); });
+        }
+        // 2026-12-03: 그래프가 아직 없으면 빈 모달 대신 토스트(common.js showDebugToast)로 알린다 —
+        // 이미지를 먼저 받아보고(브라우저 캐시에 남아 바로 뜸) 성공했을 때만 모달을 연다.
+        const url = msPickGraphUrl(code, name);
+        const probe = new Image();
+        probe.onload = () => {
+            ov.querySelector('.ms-graph-title').textContent = `${name} (${code})`;
+            ov.querySelector('.ms-graph-img').src = url;
+            ov.style.display = 'flex';
+        };
+        probe.onerror = () => showDebugToast(`${name} 그래프가 아직 없어요. 추천이 만들어지고 1~2분 안에 자동 생성됩니다.`, 4000);
+        probe.src = url;
+    }
+    document.addEventListener('click', e => {
+        const b = e.target.closest('.ms-graph-btn');
+        if (b) msOpenPickGraph(b.dataset.code, b.dataset.name);
+    });
 
     let msPicksShowLive = false;                 // 과거 날짜 조회 중이면 true — 가격/현재가 컬럼을 나눠 보여준다
     const msPicksLivePrice = new Map();          // stock_code → 실제 현재가 (정렬로 재렌더돼도 유지)
@@ -3209,7 +3270,7 @@
                       aria-pressed="false" aria-label="자동매수 대상 추가"></button>
             </div>
           </td>` : ''}
-          <td class="${labelClass}">${msLabelCellHtml(p)}</td>
+          <td class="${labelClass}">${msLabelCellHtml(p)} ${msGraphBtnHtml(p)}</td>
           ${msPicksPriceCellsHtml(p)}
           ${msChgTodayCellHtml(p)}
           ${msChgRun3CellHtml(p)}

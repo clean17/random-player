@@ -66,6 +66,7 @@ import os
 import re
 import json
 import time
+import threading
 import datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -559,7 +560,75 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
               '(스냅샷 %s, %.0f분 전, 소요 %.1f초)',
               len(uni), len(gated), MIN_POINTS, len(qualified), len(picks),
               snap['generated_at'], age_min, time.perf_counter() - started)
+
+    # 2026-12-03: 화면 그래프 버튼용 — 추천 + 외국인 급증(화면에 보이는 행) 종목 중 오늘 그래프가 없는 것만 만든다.
+    # 정규장 마감 후 참고 표의 종목은 이 회차들의 picks라 위에 포함된다. JSON은 이미 썼으므로 생성이 늦어져도 추천은 안 막힌다.
+    try:
+        graph_targets = {p['stock_code']: p['stock_name'] for p in picks}
+        for fs in foreign_surge:
+            if fs.get('points') is not None and float(fs['points']) >= FOREIGN_SURGE_SHOW_MIN_POINTS:
+                graph_targets.setdefault(fs['stock_code'], fs['stock_name'])
+        ensure_pick_graphs(graph_targets, now.strftime('%Y%m%d'))
+    except Exception as e:
+        _log.error('추천종목 그래프 생성 요청 실패: %s', e)
     return result
+
+
+# ── 추천종목 화면 그래프 (2026-12-03) ──────────────────────────────────────────────────────
+# 추천 / 정규장 마감 후 참고 / 외국인 지분율 급증 표의 '추천 점수' 칸 그래프 버튼이 여는 이미지. 실시간 탭과 같은 이미지
+# (F:\interest_stocks\{년}\{월}\{일}\{날짜} {종목명} [{코드}].webp, /image/stock-graphs/interest/)이고, 없을 때만
+# AutoSales job/5-1_generate_picks_graph.py(실시간 탭과 같은 차트 코드)로 만든다. 화면은 같은 규칙으로 파일명을 조립한다
+# (interesting_stocks.html msPickGraphUrl — 파일명 규칙을 바꾸면 양쪽을 같이 고칠 것).
+GRAPH_DIR_ROOT = r'F:\interest_stocks'
+GRAPH_SCRIPT = r'C:\my-project\AutoSales.py\job\5-1_generate_picks_graph.py'
+GRAPH_PYTHON = r'C:\my-project\AutoSales.py\venv\Scripts\python.exe'
+GRAPH_MAX_TRIES = 3          # 같은 날 같은 종목을 이만큼 시도해도 안 생기면(pkl 없음·거래정지 등) 포기한다
+_graph_tries: Dict[str, int] = {}
+_graph_lock = threading.Lock()
+_graph_running = False
+
+
+def _pick_graph_path(date_str: str, code: str, name: str) -> str:
+    return os.path.join(GRAPH_DIR_ROOT, date_str[:4], date_str[4:6], date_str[6:8],
+                        '%s %s [%s].webp' % (date_str, name, code))
+
+
+def _graph_worker(pairs: List[Tuple[str, str]], date_str: str):
+    global _graph_running
+    try:
+        from job.batch_process import _run_subprocess   # 지연 import(순환 방지, 위 주석)
+        argv = [GRAPH_PYTHON, '-u', '-X', 'utf8', GRAPH_SCRIPT] + ['%s=%s' % (c, n) for c, n in pairs]
+        _run_subprocess(argv, cwd=os.path.dirname(os.path.dirname(GRAPH_SCRIPT)))
+        made = [c for c, n in pairs if os.path.exists(_pick_graph_path(date_str, c, n))]
+        _log.info('추천종목 그래프: 요청 %d건 중 %d건 파일 확인', len(pairs), len(made))
+    except Exception as e:
+        _log.error('추천종목 그래프 생성 실패: %s', e)
+    finally:
+        with _graph_lock:
+            _graph_running = False
+
+
+def ensure_pick_graphs(targets: Dict[str, str], date_str: str) -> int:
+    """targets: 종목코드 -> 종목명. 오늘 그래프 파일이 없는 종목만 백그라운드 스레드로 만든다. 요청 건수를 돌려준다."""
+    global _graph_running
+    with _graph_lock:
+        if _graph_running:
+            return 0                       # 앞 회차가 아직 그리는 중 — 다음 회차(5분 뒤)에 남은 것을 다시 본다
+        todo = []
+        for code, name in targets.items():
+            if os.path.exists(_pick_graph_path(date_str, code, name)):
+                continue
+            key = date_str + code
+            if _graph_tries.get(key, 0) >= GRAPH_MAX_TRIES:
+                continue
+            _graph_tries[key] = _graph_tries.get(key, 0) + 1
+            todo.append((code, name))
+        if not todo:
+            return 0
+        _graph_running = True
+    _log.info('추천종목 그래프 생성 요청: %d종목 %s', len(todo), ','.join(c for c, _ in todo[:10]))
+    threading.Thread(target=_graph_worker, args=(todo, date_str), name='pick-graphs', daemon=True).start()
+    return len(todo)
 
 
 def log_config():
@@ -567,13 +636,15 @@ def log_config():
     _log.info('[config] interest_stock_picks v2: 스케줄 %s [%s], 등락 %.0f~%.0f%%, 폭발 %.0f배 미만, 유니버스 종가 %d↑ 20일거래대금 %.0f억↑, '
               '점수(5점 만점) %g점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %g점↑/매수 %g점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d), '
               '첫 급등=+%.0f~%.0f%%/직전%d일 8%%↑없음/60일이격 하위%.0f%%/종가위치 %.1f↑, '
-              '3일간 등락률(정규장 종가 기준)=%d거래일 %.0f%%↑ 추천 제외·화면 강조, 조건=%s',
+              '3일간 등락률(정규장 종가 기준)=%d거래일 %.0f%%↑ 추천 제외·화면 강조, '
+              '그래프=추천+외국인급증(★%.1f↑) 종목 중 오늘 파일 없는 것만 생성(종목당 최대 %d회 시도), 조건=%s',
               SCHEDULE_DESC, ' '.join('%sh:%sm' % (h, m) for _, h, m in SCHEDULE_CRONS),
               CHG_MIN, CHG_MAX, EXPLODE_X, UNIVERSE_MIN_CLOSE, UNIVERSE_MIN_AMT20 / 1e8,
               MIN_POINTS, MAX_N, FREEZE_HHMM[:2], FREEZE_HHMM[2:], STRONG_POINTS, BUY_POINTS,
               FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP, FOREIGN_SURGE_LIST_N,
               FIRST_JUMP_CHG_MIN, FIRST_JUMP_CHG_MAX, FIRST_JUMP_QUIET_DAYS, FIRST_JUMP_MA60_PCT * 100, FIRST_JUMP_CLV_MIN,
               RUN3_DAYS, RUN3_EXCLUDE_PCT,
+              FOREIGN_SURGE_SHOW_MIN_POINTS, GRAPH_MAX_TRIES,
               ','.join('%s[%.2f-%.2f]' % (f, lo, hi) for f, lo, hi, _ in CONDITIONS))
 
 
