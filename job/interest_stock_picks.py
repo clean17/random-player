@@ -469,6 +469,8 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
                 'current_trading_value': _num(ur['today_tv']),
                 'trading_value_change_pct': round(tvr_s * 100, 0) if tvr_s is not None else None,
                 'points': _pts(ur['points']), 'in_picks': code in codes,
+                # 2026-12-02: 오늘 제외 직전 3거래일 누적 등락률(%, 스냅샷 ret3_prev). 스냅샷이 옛 버전이면 None('-')
+                'prev3_chg_pct': _num(ur['ret3_prev'], 2) if 'ret3_prev' in ur.index else None,
                 'foreign_net': f_today,   # 금일 외국인 순매수(원, 장중 잠정치). 2026-12-02 추가 — 이전 파일엔 없음
                 'foreign_hold_ratio': _num(fr['hold'], 2), 'foreign_hold_chg5': _num(fr['chg5'], 2),
                 'foreign_net5_eok': _num(fr['net5_eok'], 0), 'foreign_flow_date': fr['date'],
