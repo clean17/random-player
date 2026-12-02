@@ -185,6 +185,7 @@ INVESTOR_FLOW_PATH = r'C:\my-project\AutoSales.py\data\investor_flow.pkl'
 FOREIGN_SURGE_DAYS = 5        # 지분율 변화를 보는 거래일 수
 FOREIGN_SURGE_PP = 2.0        # 이 %p 이상이면 '급증'
 FOREIGN_SURGE_LIST_N = 20     # 화면 목록 최대 개수
+FOREIGN_SURGE_SHOW_MIN_POINTS = 2.0   # 화면이 이 점수(5점 만점) 미만 행을 숨긴다(interesting_stocks.html MS_SUB_MIN_SCORE5와 같게)
 _FOREIGN_CACHE: Dict = {'mtime': None, 'table': None}
 
 
@@ -401,12 +402,14 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
 
     fhold = _foreign_hold_table()
     picks = []
+    flows_today: Dict[str, Optional[float]] = {}   # 종목코드 -> 외국인 순매수(금일, 원) — 외국인 급증 표에도 재사용
     for r in top.itertuples():
         flow = get_investor_trend(r.code, env='real')
         if flow is not None and inst_pending_window and flow.get('institution') == 0:
             flow['institution'] = None   # 장중 0 = 미집계 (INST_FINAL_HOUR 주석 참고)
         flow = _carry_forward_flow(r.code, flow)
         f_net = flow.get('foreign') if flow else None
+        flows_today[r.code] = f_net
         i_net = flow.get('institution') if flow else None
         both_selling = f_net is not None and i_net is not None and f_net < 0 and i_net < 0
         label, note = _label(float(r.points), both_selling)
@@ -449,6 +452,16 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         for code, fr in cand.sort_values('chg5', ascending=False).head(FOREIGN_SURGE_LIST_N).iterrows():
             ur = u.loc[code]
             tvr_s = _num(ur['tvr'])
+            # 2026-12-02: 외국인 순매수(금일, 원) 칸. 추천 종목은 위에서 이미 조회한 값을 쓰고, 나머지는 화면에 실제로 보이는
+            # 행(점수 FOREIGN_SURGE_SHOW_MIN_POINTS↑)만 ka10059로 조회한다(추가 호출 최대 약 12건/회). 실패하면 None('-').
+            if code in flows_today:
+                f_today = flows_today[code]
+            elif float(ur['points']) >= FOREIGN_SURGE_SHOW_MIN_POINTS:
+                fl = _carry_forward_flow(code, get_investor_trend(code, env='real'))
+                f_today = fl.get('foreign') if fl else None
+                flows_today[code] = f_today
+            else:
+                f_today = None
             foreign_surge.append({
                 'stock_code': code, 'stock_name': ur['name'],
                 'current_price': _num(ur['close']), 'today_price_change_pct': _num(ur['chg'], 2),
@@ -456,6 +469,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
                 'current_trading_value': _num(ur['today_tv']),
                 'trading_value_change_pct': round(tvr_s * 100, 0) if tvr_s is not None else None,
                 'points': _pts(ur['points']), 'in_picks': code in codes,
+                'foreign_net': f_today,   # 금일 외국인 순매수(원, 장중 잠정치). 2026-12-02 추가 — 이전 파일엔 없음
                 'foreign_hold_ratio': _num(fr['hold'], 2), 'foreign_hold_chg5': _num(fr['chg5'], 2),
                 'foreign_net5_eok': _num(fr['net5_eok'], 0), 'foreign_flow_date': fr['date'],
             })
@@ -471,6 +485,7 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         candidates_log.append(item)
 
     now = datetime.datetime.now()
+    fixed_flow = _fixed_list_flow(now, picks) if not inst_pending_window else None
     result = {
         'generated_at': now.isoformat(timespec='seconds'),
         'scheme': 'v2',
@@ -481,6 +496,8 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         'picks': picks,
         'candidates': candidates_log,              # 사후 검증용(화면 미사용)
         'foreign_surge': foreign_surge,            # 외국인 지분율 5일 +2%p↑ (참고 표시용)
+        # 2026-12-02: 16시 이후 회차만 — 그날 15:20 확정 목록 종목의 최신 수급(load_display_picks가 덮어씀)
+        'fixed_flow': fixed_flow,
         'foreign_surge_rule': '외국인 지분율 %d거래일 +%.0f%%p 이상' % (FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP),
         'first_jump': first_jump,                  # 조용하던 종목의 첫 급등 (참고 표시용)
         'first_jump_rule': '오늘 +%.0f~%.0f%%, 직전 %d거래일 +8%%↑ 없음, 60일선 이격 하위 %.0f%%, 종가위치 %.1f↑' % (
@@ -602,6 +619,34 @@ def _hhmm_of(path: str) -> str:
     return os.path.basename(path)[-9:-5]   # picks_YYYYMMDD_HHMM.json
 
 
+def _fixed_list_flow(now: datetime.datetime, picks: List[Dict]) -> Optional[Dict[str, Dict]]:
+    """2026-12-02(사용자 지적: 21시에 기관 '집계 전'): 화면은 15:20 이후 15:20 회차를 확정 목록으로 고정해 보여주는데,
+    그 파일의 외국인/기관 순매수는 15:20 시점 값이라 장중 미집계(기관 0 → None)가 밤까지 남았다.
+    16시 이후 회차마다 확정 목록 종목의 최신 수급을 따로 담아 두고, load_display_picks가 그 값으로 덮어쓴다.
+    이번 회차 picks에 있는 종목은 이미 조회한 값을 쓰고, 빠진 종목만 추가 조회한다(최대 MAX_N건).
+    확정 파일 자체는 건드리지 않는다 — fire(15:21)·사후 검증은 15:20 원본을 본다."""
+    files = [f for f in list_picks_files(now.strftime('%Y%m%d')) if _hhmm_of(f) <= FREEZE_HHMM]
+    if not files:
+        return None
+    main = _read_json(files[-1])
+    if not main:
+        return None
+    have = {p.get('stock_code'): p for p in picks}
+    out = {}
+    for p in main.get('picks') or []:
+        code = p.get('stock_code')
+        if not code:
+            continue
+        if code in have:
+            q = have[code]
+            out[code] = {'foreign': q.get('foreign_net'), 'institution': q.get('institution_net')}
+            continue
+        flow = _carry_forward_flow(code, get_investor_trend(code, env='real'))
+        if flow:
+            out[code] = {'foreign': flow.get('foreign'), 'institution': flow.get('institution')}
+    return out
+
+
 def _read_json(path: str) -> Optional[Dict]:
     try:
         with open(path, 'r', encoding='utf-8') as f:
@@ -639,6 +684,22 @@ def load_display_picks(date_str: str) -> Optional[Dict]:
     main['fixed'] = True
     main['fixed_hhmm'] = _hhmm_of(before[-1])
     if latest is not None and _hhmm_of(latest_path) >= AFTER_CLOSE_SHOW_HHMM:
+        # 수급은 16시 이후 최신 값으로 덮어쓴다(_fixed_list_flow 주석). fixed_flow가 없는 예전 파일은
+        # 최신 회차 picks에 같은 종목이 있을 때만 그 값을 쓴다.
+        flows = dict(latest.get('fixed_flow') or {})
+        for q in latest.get('picks') or []:
+            flows.setdefault(q.get('stock_code'),
+                             {'foreign': q.get('foreign_net'), 'institution': q.get('institution_net')})
+        for p in main.get('picks') or []:
+            fl = flows.get(p.get('stock_code'))
+            if not fl:
+                continue
+            if fl.get('foreign') is not None:
+                p['foreign_net'] = fl['foreign']
+            if fl.get('institution') is not None:
+                p['institution_net'] = fl['institution']
+                p['institution_pending'] = False
+        main['flow_updated_at'] = latest.get('generated_at')
         main_codes = [p.get('stock_code') for p in main.get('picks') or []]
         latest_picks = latest.get('picks') or []
         latest_codes = [p.get('stock_code') for p in latest_picks]
