@@ -331,7 +331,7 @@ def get_predict_stocks_data():
     return jsonify(rows)
 
 
-# 2026-12-02: 추천종목 탭 'AI 선정 종목' 표 — 국장 LGBM 매수 신호(트랙 A, F:\lgbm_stocks) 중 기준일에
+# 2026-12-02: 추천종목 탭 'AI 추천 종목' 표 — 국장 LGBM 매수 신호(트랙 A, F:\lgbm_stocks) 중 기준일에
 # 아직 보유 기간(신호일 다음 거래일부터 horizon=10거래일) 안에 있는 종목. 관찰 목록(트랙 B)은 매수 신호가
 # 아니라서 넣지 않는다. 가격은 정규장 종가 — 9/14 이후 pkl 종가는 20:00 애프터마켓 마지막 체결가라서
 # (AutoSales.py utils.PRESERVE_COLS 주석). 1순위 kr_regular_session.csv의 reg_close, 2순위 종가 × 정규장종가비율,
@@ -373,7 +373,7 @@ def _lgbm_active_signal_row(directory, filename, parsed, ref_ts, pkl_cache, reg_
         try:
             pkl_cache[code] = pd.read_pickle(path) if os.path.isfile(path) else None
         except Exception as e:
-            print(f"[stock] AI 선정 종목 pkl 읽기 실패 ({code}): {e}")
+            print(f"[stock] AI 추천 종목 pkl 읽기 실패 ({code}): {e}")
             pkl_cache[code] = None
     df = pkl_cache[code]
     if df is None or df.empty or "종가" not in df.columns:
@@ -412,6 +412,61 @@ def _lgbm_active_signal_row(directory, filename, parsed, ref_ts, pkl_cache, reg_
         if len(hit):
             row["hit_date"] = hit.index[0].strftime("%Y-%m-%d")
     return row
+
+
+# 2026-12-02: 추천종목 탭 지수 바 — 과거 날짜를 보고 있을 때 그날의 코스피/코스닥/원달러 종가·등락률.
+# 키움엔 일별 지수/환율 조회 쓰임이 없어 네이버 모바일 증권 일별 시세 API를 쓴다(구 finance.naver.com 일별 페이지는 410로 종료됨).
+# 한 번 받은 날짜는 변하지 않으므로(장 마감 후) 과거 날짜는 길게 캐시한다. 오늘은 이 엔드포인트를 쓰지 않는다.
+_MKT_HIST_URLS = {
+    'kospi': 'https://m.stock.naver.com/api/index/KOSPI/price?pageSize=60&page={page}',
+    'kosdaq': 'https://m.stock.naver.com/api/index/KOSDAQ/price?pageSize=60&page={page}',
+    'usdkrw': 'https://api.stock.naver.com/marketindex/exchange/FX_USDKRW/prices?pageSize=60&page={page}',
+}
+_MKT_HIST_CACHE = {}          # (key, 'YYYY-MM-DD') -> {'price','rate'}  — 못 찾은 날짜(휴장)는 None
+_MKT_HIST_LOCK = threading.Lock()
+
+
+def _mkt_hist_lookup(key, date_iso):
+    """key 시리즈에서 date_iso 이하 가장 가까운 거래일의 종가/등락률(비율). 페이지는 최신순이라 필요한 만큼만 넘긴다."""
+    import requests as _rq
+    ck = (key, date_iso)
+    with _MKT_HIST_LOCK:
+        if ck in _MKT_HIST_CACHE:
+            return _MKT_HIST_CACHE[ck]
+    num = lambda s: float(str(s).replace(',', ''))
+    found = None
+    for page in range(1, 9):   # 60개 x 8 = 약 2년치까지
+        rows = _rq.get(_MKT_HIST_URLS[key].format(page=page), headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
+        if not rows:
+            break
+        for r in rows:   # 최신순
+            if r.get('localTradedAt') and r['localTradedAt'] <= date_iso:
+                found = {'date': r['localTradedAt'], 'price': num(r['closePrice']),
+                         'rate': num(r['fluctuationsRatio']) / 100.0}
+                break
+        if found:
+            break
+    with _MKT_HIST_LOCK:
+        _MKT_HIST_CACHE[ck] = found
+    return found
+
+
+@stock.route("/interest/data/market-index-history", methods=["GET"])
+@login_required
+def get_market_index_history():
+    """date(YYYYMMDD) 기준 코스피/코스닥/원달러 종가·등락률. 휴장일이면 그 이전 마지막 거래일 값(응답의 date로 알 수 있음)."""
+    d = (request.args.get('date') or '').strip()
+    if not re.fullmatch(r'\d{8}', d):
+        return {"status": "error", "message": "date(YYYYMMDD) 필요"}, 400
+    date_iso = f"{d[:4]}-{d[4:6]}-{d[6:]}"
+    out = {}
+    for key in ('kospi', 'kosdaq', 'usdkrw'):
+        try:
+            out[key] = _mkt_hist_lookup(key, date_iso)
+        except Exception as e:   # 표시용 부가 정보 — 한 종류가 실패해도 나머지는 준다
+            print(f"[stock] 지수 이력 조회 실패 ({key}, {date_iso}): {e}")
+            out[key] = None
+    return jsonify({"date": date_iso, **out})
 
 
 @stock.route("/interest/data/predict/active", methods=["GET"])

@@ -649,7 +649,7 @@
             <option value="#tab-summary">관심종목</option>
             <option value="#tab-picks">추천종목</option>
             <option value="#tab-low">저점매수</option>
-            <option value="#tab-predict">AI 선정 종목</option>
+            <option value="#tab-predict">AI 추천 종목</option>
             <option value="#tab-favorite">즐겨찾기</option>
             <option value="#tab-reserved">자동매수 대상</option>
             <option value="#tab-mystocks">내 계좌</option>
@@ -844,8 +844,19 @@
     <!-- 관심종목 추천(규칙기반 점수/라벨, 2026-09-08 추가). job/interest_stock_picks.py가
          월~금 09:30~20:30 5분마다 생성해둔 결과를 그대로 읽어서 보여준다 — 이 탭 자체는 계산하지 않는다. -->
     <section id="tab-picks" class="tab-panel" style="display:none;">
+        <!-- 2026-12-02: 내 종목 탭과 같은 지수·환율 바 + 다음 자동 갱신까지 남은 초(ID는 겹치지 않게 ms-picks-*) -->
+        <div class="ms-env-bar">
+            <span class="ms-index-bar">
+                <span class="ms-index-item"><span class="ms-index-name">코스피</span><span class="value" id="ms-picks-index-kospi">-</span></span>
+                <span class="ms-index-item"><span class="ms-index-name">코스닥</span><span class="value" id="ms-picks-index-kosdaq">-</span></span>
+                <span class="ms-index-item"><span class="ms-index-name">원/달러</span><span class="value" id="ms-picks-index-usdkrw">-</span></span>
+                <span class="ms-index-item" id="ms-picks-index-note" style="color:#6b7280;"></span>
+            </span>
+            <span class="ms-refresh-status" id="ms-picks-countdown"></span>
+        </div>
         <div class="mystocks-livegap-toolbar">
             <span class="ms-refresh-status" id="ms-picks-status"></span>
+            <span class="ms-refresh-status" id="ms-picks-refreshed" style="margin-left:10px;color:#6b7280;"></span>
         </div>
         <p class="ms-picks-disclaimer" id="ms-picks-disclaimer"></p>
         <div class="table-scroller">
@@ -970,11 +981,11 @@
             </table>
         </div>
         </div>
-        <!-- 2026-12-02: AI 선정 종목 — 국장 LGBM 매수 신호('AI 선정 종목' 탭과 같은 신호, 관찰 목록 제외) 중
+        <!-- 2026-12-02: AI 추천 종목 — 국장 LGBM 매수 신호('AI 추천 종목' 탭과 같은 신호, 관찰 목록 제외) 중
              기준일에 아직 보유 기간(신호 다음 거래일부터 10거래일) 안의 종목. 가격은 정규장 종가 기준.
              데이터: /stocks/interest/data/predict/active (app/stock.py get_predict_active_kr). 같은 날 맨 아래로 이동. -->
         <div class="ms-sub-block" id="ms-ai-picks-block" style="display:none;">
-        <h3 class="section-title">AI 선정 종목
+        <h3 class="section-title">AI 추천 종목
             <span class="badge" id="ms-ai-picks-count">0건</span>
             <span class="ms-sub-tag">참고용 · 자동매수 대상 아님</span>
         </h3>
@@ -2156,16 +2167,18 @@
         evltPlEl.className = 'value value-sub ' + msPnlClass(pnl);
     }
 
-    function renderMyStocksIndex(index, usdKrw) {
-        [['kospi', 'ms-index-kospi'], ['kosdaq', 'ms-index-kosdaq']].forEach(([key, elId]) => {
+    // idPrefix: 내 종목 탭 'ms-index', 추천종목 탭 'ms-picks-index'
+    function renderMyStocksIndex(index, usdKrw, idPrefix = 'ms-index') {
+        [['kospi', `${idPrefix}-kospi`], ['kosdaq', `${idPrefix}-kosdaq`]].forEach(([key, elId]) => {
             const el = document.getElementById(elId);
+            if (!el) return;
             const idx = index && index[key];
             if (!idx) { el.textContent = '-'; el.className = 'value'; return; }
             el.textContent = `${idx.price.toLocaleString('ko-KR')} (${msFmtPct(idx.rate)})`;
             el.className = 'value ' + msPnlClass(idx.rate);
         });
         // 원달러 환율 — 키움 API엔 없어 네이버에서 따로 가져온다(등락 정보 없이 현재가만).
-        const fxEl = document.getElementById('ms-index-usdkrw');
+        const fxEl = document.getElementById(`${idPrefix}-usdkrw`);
         if (fxEl) fxEl.textContent = (usdKrw != null) ? usdKrw.toLocaleString('ko-KR') : '-';
     }
 
@@ -2423,6 +2436,20 @@
         return inPicks ? '<span class="ms-owned-badge ms-in-picks-badge" title="위 추천 목록에도 있음">추천 종목</span>' : '';
     }
 
+    // 2026-12-02: 추천 표 종목이 '외국인 지분율 급증' 표에도 있으면 붙이는 배지
+    let msForeignSurgeCodes = new Set();
+    function msForeignBadgeHtml(code) {
+        return msForeignSurgeCodes.has(code)
+            ? '<span class="ms-owned-badge ms-in-picks-badge" title="아래 외국인 지분율 급증 표에도 있음">외국인</span>' : '';
+    }
+
+    // 2026-12-02: 추천 표 종목이 맨 아래 'AI 추천 종목' 표에도 있으면 붙이는 배지
+    let msAiPickCodes = new Set();
+    function msAiBadgeHtml(code) {
+        return msAiPickCodes.has(code)
+            ? '<span class="ms-owned-badge ms-in-picks-badge" title="아래 AI 추천 종목 표에도 있음">AI 추천</span>' : '';
+    }
+
     // extraBadgeHtml: 종목명 옆에 더 붙일 배지(예: msInPicksBadgeHtml)
     function msStockNameCellHtml(name, code, logoUrl, auditInfo, suppressOwnedEnv, extraBadgeHtml) {
         return `<span class="ms-stock-name" data-stk-cd="${code}">
@@ -2563,22 +2590,85 @@
         renderMyStocksOrdersSortIndicators();
     }
 
-    async function loadInterestPicks(dateStr) {
+    async function loadInterestPicks(dateStr, silent) {
         // dateStr: yyyymmdd (startDateInputEl에서 옴). 비우면 지금까지의 최신 결과(latest.json).
+        // silent: 자동 갱신(2026-12-02) — '불러오는 중...'/실패 문구를 띄우지 않고 조용히 바꾼다.
         const statusEl = document.getElementById('ms-picks-status');
-        if (statusEl) statusEl.textContent = '불러오는 중...';
+        if (statusEl && !silent) statusEl.textContent = '불러오는 중...';
         try {
             const url = dateStr ? `/stocks/interest/data/picks?date=${dateStr}` : '/stocks/interest/data/picks';
             const res = await fetch(url);
             if (!res.ok) throw new Error('요청 실패');
             const data = await res.json();
             renderInterestPicks(data, dateStr);
-            loadAiPicks(dateStr);   // 2026-12-02 — 추천 표를 먼저 그려야 '추천 종목' 배지 비교가 맞다
+            // 2026-12-02: 마지막으로 화면을 갱신한 시각 + 자동 갱신 주기 표기 (짧게 강조했다가 원래 색으로)
+            const refreshedEl = document.getElementById('ms-picks-refreshed');
+            if (refreshedEl) {
+                const t = new Date();
+                const p2 = v => String(v).padStart(2, '0');
+                refreshedEl.textContent = `· 갱신 ${p2(t.getHours())}:${p2(t.getMinutes())}:${p2(t.getSeconds())} (${PICKS_REFRESH_INTERVAL_MS / 1000}초마다 자동)`;
+                refreshedEl.style.color = '#1a7f37';
+                setTimeout(() => { refreshedEl.style.color = '#6b7280'; }, 1500);
+            }
+            msNextPicksRefreshAt = Date.now() + PICKS_REFRESH_INTERVAL_MS;
+            loadPicksIndex(dateStr);
+            loadAiPicks(dateStr); // 2026-12-02 — 추천 표를 먼저 그려야 '추천 종목' 배지 비교가 맞다
         } catch (e) {
             console.error(e);
-            if (statusEl) statusEl.textContent = '조회 실패 — 다시 탭을 눌러보세요';
+            if (statusEl && !silent) statusEl.textContent = '조회 실패 — 다시 탭을 눌러보세요';
         }
     }
+
+    // 2026-12-02: 추천종목 탭이 열려 있으면 선택한 날짜(과거 포함)와 상관없이 30초마다 조용히 다시 불러온다.
+    // 서버 추천은 5분마다 생성되지만 수급·현재가 등 표시값이 더 자주 바뀐다. 숨겨진 브라우저 탭/다른 탭은 건너뛴다.
+    const PICKS_REFRESH_INTERVAL_MS = 30 * 1000;
+    let msPicksRefreshing = false;
+    let msNextPicksRefreshAt = 0;
+
+    // 지수·환율(표시용 부가 정보) — 실패해도 추천 표에는 영향 없다. 내 종목 탭과 같은 /kiwoom/market-index 사용.
+    // 과거 날짜를 보고 있으면 그날 종가·등락률(/interest/data/market-index-history, 네이버 일별 시세)을 보여준다.
+    async function loadPicksIndex(dateStr) {
+        const noteEl = document.getElementById('ms-picks-index-note');
+        try {
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+            if (dateStr && dateStr !== todayStr) {
+                const res = await fetch(`/stocks/interest/data/market-index-history?date=${dateStr}`);
+                if (!res.ok) return;
+                const d = await res.json();
+                renderMyStocksIndex({kospi: d.kospi, kosdaq: d.kosdaq}, d.usdkrw ? d.usdkrw.price : null, 'ms-picks-index');
+                if (noteEl) {
+                    const base = (d.kospi || d.kosdaq || d.usdkrw || {}).date || d.date;
+                    noteEl.textContent = `(${Number(base.slice(5, 7))}/${Number(base.slice(8, 10))} 종가)`;
+                }
+                return;
+            }
+            if (noteEl) noteEl.textContent = '';
+            await initMsEnv();
+            const res = await fetch(`/stocks/kiwoom/market-index${msEnvQuery()}`);
+            if (!res.ok) return;
+            const d = await res.json();
+            renderMyStocksIndex(d.index || {}, d.usd_krw, 'ms-picks-index');
+        } catch (e) {
+            console.error('지수 조회 실패', e);
+        }
+    }
+
+    // 1초마다 '다음 갱신까지 N초' 표기, 0이 되면 갱신
+    setInterval(async () => {
+        const cdEl = document.getElementById('ms-picks-countdown');
+        if (getActiveTabTarget() !== '#tab-picks') return;
+        if (msPicksRefreshing) { if (cdEl) cdEl.textContent = '갱신 중...'; return; }
+        const remain = Math.max(0, Math.ceil((msNextPicksRefreshAt - Date.now()) / 1000));
+        if (cdEl) cdEl.textContent = msNextPicksRefreshAt ? `${remain}초 후 새로고침` : '';
+        if (remain > 0 || document.hidden || !msNextPicksRefreshAt) return;
+        const dateStr = (startDateInputEl.value || '').replace(/-/g, '');
+        msPicksRefreshing = true;
+        try { await loadInterestPicks(dateStr, true); } finally {
+            msPicksRefreshing = false;
+            msNextPicksRefreshAt = Date.now() + PICKS_REFRESH_INTERVAL_MS;   // 실패해도 30초 뒤 재시도
+        }
+    }, 1000);
 
     // 추천종목 헤더 클릭 정렬. '추천'/'상승여력'은 파생 라벨이라(_label/_upside_tier,
     // job/interest_stock_picks.py) 문자열로 정렬하면 순서가 뒤죽박죽이다 — 2026-09-22 헤더 정렬 추가.
@@ -2719,7 +2809,7 @@
         institution_net: r => Number(r.institution_net ?? -Infinity),
         foreign_hold_chg5: r => Number(r.foreign_hold_chg5 ?? -Infinity),
         foreign_net5_eok: r => Number(r.foreign_net5_eok ?? -Infinity),
-        // AI 선정 종목 표(2026-12-02)
+        // AI 추천 종목 표(2026-12-02)
         signal_date: r => Number(r.date_raw ?? -Infinity),
         proba: r => Number(r.proba ?? -Infinity),
         ret_pct: r => Number(r.ret_pct ?? -Infinity),
@@ -2792,7 +2882,7 @@
     function msForeignSurgeRowHtml(r) {
         return `
         <tr>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks))}</td>
+          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks) + msAiBadgeHtml(r.stock_code))}</td>
           <td class="right">${msScore5(r.points)}</td>
           <td class="right">${msForeignHoldHtml(r)}</td>
           <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
@@ -2803,7 +2893,7 @@
         </tr>`;
     }
 
-    // ── AI 선정 종목(2026-12-02) — 국장 LGBM 매수 신호 중 기준일에 보유 기간 안의 종목.
+    // ── AI 추천 종목(2026-12-02) — 국장 LGBM 매수 신호 중 기준일에 보유 기간 안의 종목.
     // 서버(app/stock.py get_predict_active_kr)가 정규장 종가로 신호가·현재가·최고 수익·목표 도달일을 계산해 준다.
     let msAiPicksToken = 0;
     async function loadAiPicks(dateStr) {
@@ -2824,6 +2914,12 @@
     function renderAiPicks(data) {
         const tbody = document.querySelector('#table-ai-picks tbody');
         const rows = data ? (data.rows || []) : null;
+        // 2026-12-02: AI 추천 종목은 추천 표보다 늦게 도착하므로, 코드 집합을 갱신하고 추천 표 행을 다시 그려 'AI 추천' 배지를 반영
+        msAiPickCodes = new Set((rows || []).map(r => r.stock_code));
+        if (lastInterestPicks && lastInterestPicks.length) renderInterestPicksRows(msSortPicks(lastInterestPicks));
+        ['table-after-close', 'table-foreign-surge'].forEach(id => {
+            if (msSubRows[id] && msSubRows[id].length) msRenderSubRows(id);
+        });
         const first = (rows && rows[0]) || {};
         const horizon = first.horizon ?? 10;
         const target = first.target_pct ?? 7;
@@ -2849,7 +2945,7 @@
         const done = r.elapsed >= r.horizon;
         return `
         <tr>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(inPicks))}</td>
+          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(inPicks) + msForeignBadgeHtml(r.stock_code))}</td>
           <td>${md(r.date)}</td>
           <td class="right">${r.proba != null ? Number(r.proba).toFixed(1) + '%' : '-'}</td>
           <td class="right">${won(r.signal_price)}</td>
@@ -2921,6 +3017,8 @@
         }
         if (discEl) discEl.textContent = data.disclaimer || '';
 
+        // 2026-12-02: 아래 '외국인 지분율 급증' 표(화면에 보이는 행 기준)에 있는 종목은 추천 표 종목명에 '외국인' 배지
+        msForeignSurgeCodes = new Set((msForeignSurgeRows(data) || []).map(r => r.stock_code));
         renderInterestPicksRows(msSortPicks(picks));
         renderAfterClose(data);
         renderFirstJump(data);
@@ -3053,7 +3151,7 @@
             const labelClass = (p.label === '적극매수' || p.label === '매수') ? 'ms-positive' : '';
             return `
         <tr>
-          <td>${msStockNameCellHtml(p.stock_name, p.stock_code, p.logo_url, p.audit_info)}</td>
+          <td>${msStockNameCellHtml(p.stock_name, p.stock_code, p.logo_url, p.audit_info, undefined, msForeignBadgeHtml(p.stock_code) + msAiBadgeHtml(p.stock_code))}</td>
           ${withManage ? `<td>
             <div class="fav-toggle">
               <button class="fav-btn" data-stock-code="${p.stock_code ?? ''}" data-favorited="false" data-shape="star"
