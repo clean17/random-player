@@ -343,6 +343,26 @@ def set_autobuy_enabled(enabled: bool, env: Optional[str] = None,
     return state
 
 
+def _in_scheduler_thread() -> bool:
+    """지금 로그를 찍는 코드가 APScheduler 잡(executor 스레드) 안에서 실행 중인지 — 호출 스택에 apscheduler 프레임이 있으면 True."""
+    import sys
+    f = sys._getframe(2)
+    while f is not None:
+        if 'apscheduler' in f.f_code.co_filename.replace('\\', '/').lower():
+            return True
+        f = f.f_back
+    return False
+
+
+class SchedulerTagFilter(logging.Filter):
+    """2026-12-02: 로그 포맷의 `[%(src)s]` 자리 — 스케줄러 잡에서 찍은 INFO는 `JOB`, 그 밖엔 로그 레벨 그대로.
+    (WARNING/ERROR는 레벨이 더 중요해서 스케줄러에서 찍혀도 그대로 둔다.)
+    kiwoom_api.get_trading_logger / kiwoom_trailing_stop 이 같은 필터·포맷을 쓴다."""
+    def filter(self, record):
+        record.src = 'JOB' if (record.levelname == 'INFO' and _in_scheduler_thread()) else record.levelname
+        return True
+
+
 def get_trading_logger(name: str) -> 'logging.Logger':
     """자동매매 모듈 공용 파일 로거. `trading.log`(real) / `trading_mock.log`(mock)에 쓴다.
 
@@ -365,7 +385,8 @@ def get_trading_logger(name: str) -> 'logging.Logger':
     # 2026-09-11: 파일이 real/mock으로 나뉘어도 로그 한 줄만 떼어보면(복사/공유 시) 어느
     # 계좌인지 알 수 없다는 지적 — kiwoom_trailing_stop.py의 수동 로거와 동일하게 포맷 자체에
     # 환경 태그를 박는다.
-    formatter = logging.Formatter(f'%(asctime)s [%(levelname)s][{KIWOOM_ENV.upper()}] %(message)s')
+    formatter = logging.Formatter(f'%(asctime)s [%(src)s][{KIWOOM_ENV.upper()}] %(message)s')
+    log.addFilter(SchedulerTagFilter())   # [INFO]를 스케줄러 잡에서는 [JOB]으로
 
     # real -> trading.log (기존 파일 그대로, 180일 백업 이력 연속성 유지) / mock -> trading_mock.log
     log_name = 'trading.log' if KIWOOM_ENV == 'real' else f'trading_{KIWOOM_ENV}.log'

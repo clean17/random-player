@@ -247,7 +247,7 @@ def renew_interest_stocks_close():
     # today = datetime.now().strftime("%Y%m%d")
     # rows2 = get_interest_stocks(today, "low")  # 이미 get_interest_stock_list 에도 저점이 포함되어 있음
     # rows.extend(rows2)
-    print(f'{nowTime} - 🕒 running renew_interest_stocks_close: {len(rows)}')
+    print(f'{nowTime} - 🕒 running renew_stock_close.py - 관심종목 현재가 갱신: {len(rows)}')
 
     close_list = []
 

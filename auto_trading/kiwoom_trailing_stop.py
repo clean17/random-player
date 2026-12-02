@@ -103,7 +103,7 @@ from dotenv import load_dotenv, find_dotenv
 from auto_trading.kiwoom_api import get_holdings_and_summary, sell_market, sell_limit, buy_market, get_current_price, get_current_price_and_name, \
     dump_holdings_raw, get_account_credentials, get_account_summary, get_filled_orders, env_path, \
     cancel_order, KIWOOM_ENV, VALID_ENVS, is_krx_aftermarket_open, get_unfilled_orders, \
-    is_krx_business_day, KRX_HOLIDAYS, get_investor_trend
+    is_krx_business_day, KRX_HOLIDAYS, get_investor_trend, SchedulerTagFilter
 from typing import List
 
 dotenv_path = find_dotenv(usecwd=True) or ".env"
@@ -120,7 +120,8 @@ if not _log.handlers:
     _log.propagate = False  # 앱 root/waitress 로거로 전파 안 함 (logs/app 쪽에 중복 기록 방지)
     # 2026-09-11: 파일을 real/mock으로 나눠도(아래) "[손절관찰] ..." 한 줄만 복사해서 보면
     # 어느 계좌인지 구분이 안 된다는 지적 — 포맷 자체에 환경 태그를 박아 모든 줄에 강제로 붙인다.
-    _formatter = logging.Formatter(f'%(asctime)s [%(levelname)s][{KIWOOM_ENV.upper()}] %(message)s')
+    _formatter = logging.Formatter(f'%(asctime)s [%(src)s][{KIWOOM_ENV.upper()}] %(message)s')
+    _log.addFilter(SchedulerTagFilter())   # 2026-12-02: 스케줄러 잡의 INFO는 [JOB], 나머지는 레벨 그대로
 
     # 서버(run.py)와 CLI(-m auto_trading.kiwoom_*)가 같은 파일에 동시에 쓰므로,
     # Windows에서 다중 프로세스 로테이션이 안전한 concurrent_log_handler 사용
