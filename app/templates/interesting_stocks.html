@@ -873,6 +873,8 @@
                     <th class="right" id="th-picks-price" style="display:none;"
                         title="그 날짜에 추천이 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
+                    <!-- 2026-12-02 추가(정규장 종가 기준, 11/16 이후 파일 소급) -->
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 20% 이상은 굵게(2년 백테스트에서 추천 중 3일간 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">3일간 등락률</th>
                     <th class="right ms-sortable" data-sort="current_trading_value"
                         title="오늘(과거 날짜면 그날 추천 생성 시점) 누적 거래대금">거래대금</th>
                     <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
@@ -883,7 +885,7 @@
                     <th>뉴스</th>
                 </tr>
                 </thead>
-                <tbody><tr><td colspan="11" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
+                <tbody><tr><td colspan="12" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
             </table>
         </div>
         <!-- 2026-11-29: 15:20 목록 고정 — 15:20 이후 화면 위 표는 15:20 확정 목록(모의 자동매수와 같은 목록)이고,
@@ -905,6 +907,7 @@
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 20% 이상은 굵게(2년 백테스트에서 추천 중 3일간 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">3일간 등락률</th>
                     <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
                     <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
                     <th class="right ms-sortable" data-sort="foreign_net">외국인 순매수</th>
@@ -943,8 +946,8 @@
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">당시 가격</th>
                     <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
-                    <!-- 2026-12-02 추가: 오늘 제외 직전 3거래일 누적 등락률(어제 종가 ÷ 3거래일 전 종가). 이전 생성분엔 값이 없어 '-' -->
-                    <th class="right ms-sortable" data-sort="prev3_chg_pct" title="오늘을 뺀 직전 3거래일 누적 등락률 (어제 종가 ÷ 3거래일 전 종가 - 1)">직전 3일 등락률</th>
+                    <!-- 2026-12-02: '직전 3일 등락률'(오늘 제외, 애프터마켓 종가)을 '3일간 등락률'(오늘 포함, 정규장 종가)로 교체. 11/16 이후 파일 소급 -->
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 20% 이상은 굵게(2년 백테스트에서 추천 중 3일간 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">3일간 등락률</th>
                     <!-- 2026-11-29 추가. 2026-11-29 이전 생성분엔 값이 없어 '-' -->
                     <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
                     <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
@@ -2110,6 +2113,15 @@
         const v = Number(n) * 100;
         return (v >= 0 ? '+' : '') + v.toFixed(decimals) + '%';
     }
+    // 2026-12-02 3일간 등락률 칸(추천·정규장 마감 후 참고·외국인 급증 표 공통). 기준은 job/interest_stock_picks.py RUN3_WARN_PCT와 같게.
+    const MS_RUN3_WARN_PCT = 20;
+    function msRun3CellHtml(r) {
+        const v = r.run3_pct;
+        if (v == null) return '<td class="right">-</td>';
+        const warn = Number(v) >= MS_RUN3_WARN_PCT;
+        return `<td class="right ${msPnlClass(v)}"${warn ? ' style="font-weight:700;" title="3일간 +20% 이상 — 백테스트에서 이후 10일 성과가 약했던 구간"' : ''}>${msFmtPct(v / 100)}</td>`;
+    }
+
     function msPnlClass(n) {
         const v = Number(n);
         return v > 0 ? 'ms-positive' : (v < 0 ? 'ms-negative' : '');
@@ -2612,8 +2624,9 @@
             if (!res.ok) throw new Error('요청 실패');
             const data = await res.json();
             if (seq !== msPicksLoadSeq) return;   // 더 새 요청이 있다 — 이 응답은 버린다
+            const sameDate = !!silent && dateStr === msPicksShownDate;   // 자동 갱신이면 실제 현재가를 지우지 않고 값만 갱신한다
             msPicksShownDate = dateStr;
-            renderInterestPicks(data, dateStr);
+            renderInterestPicks(data, dateStr, sameDate);
             // 2026-12-02: 마지막으로 화면을 갱신한 시각 + 자동 갱신 주기 표기 (짧게 강조했다가 원래 색으로)
             const refreshedEl = document.getElementById('ms-picks-refreshed');
             if (refreshedEl) {
@@ -2698,6 +2711,7 @@
         label: msPickScore,
         upside_tier: msPickScore,
         today_price_change_pct: p => Number(p.today_price_change_pct ?? -Infinity),
+        run3_pct: p => Number(p.run3_pct ?? -Infinity),
         trading_value_change_pct: p => Number(p.trading_value_change_pct ?? -Infinity),
         current_trading_value: p => Number(p.current_trading_value ?? -Infinity),
         foreign_net: p => Number(p.foreign_net ?? -Infinity),
@@ -2756,11 +2770,12 @@
 
     function renderFirstJump(data) {
         const tbody = document.querySelector('#table-first-jump tbody');
+        msSubRows['table-first-jump'] = [];   // 2026-12-02: 0건/숨김일 때 이전 날짜 행이 정렬 재렌더로 되살아나지 않게 비운다
         const rows = msFirstJumpRows(data);   // 2026-11-14 이전 파일/구버전 스냅샷엔 없음(null)
         if (!tbody || !msSubBlockHeader('first-jump', rows,
-                `조건: ${data.first_jump_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 백테스트에선 8~10% 구간이 가장 좋았음`)) return;
+                `조건: ${data.first_jump_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 백테스트에선 8~10% 구간이 가장 좋았음${msHiddenNote(rows)}`)) return;
         if (!rows.length) {
-            tbody.innerHTML = msEmptyRowHtml('#table-first-jump');
+            tbody.innerHTML = msEmptyRowHtml('#table-first-jump', rows.hidden ? `★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 종목이 없어요 (${rows.hidden}건 숨김)` : undefined);
             return;
         }
         msSetSubRows('table-first-jump', rows);
@@ -2772,6 +2787,7 @@
         const tbody = document.querySelector('#table-after-close tbody');
         const ac = data.after_close;
         if (!block || !tbody) return;
+        msSubRows['table-after-close'] = [];   // 2026-12-02: 위와 같은 이유
         if (!data.fixed || !ac) { block.style.display = 'none'; return; }
         block.style.display = '';
         const rows = ac.new_picks || [];
@@ -2795,18 +2811,22 @@
     const MS_SUB_MIN_SCORE5 = 2.0;
     function msMinScoreRows(rows) {
         if (rows == null) return null;   // 2026-11-14 이전 파일엔 없음(null) — 블록 자체를 숨긴다
-        return rows.filter(r => r.points == null || Number(r.points) >= MS_SUB_MIN_SCORE5);
+        const shown = rows.filter(r => r.points == null || Number(r.points) >= MS_SUB_MIN_SCORE5);
+        shown.hidden = rows.length - shown.length;   // 2026-12-02: 점수가 낮아 숨긴 건수 — 건수·빈 표 문구에 표시
+        return shown;
     }
+    const msHiddenNote = rows => (rows && rows.hidden) ? ` (★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 미만 ${rows.hidden}건 숨김)` : '';
     function msForeignSurgeRows(data) { return msMinScoreRows(data.foreign_surge); }
     function msFirstJumpRows(data) { return msMinScoreRows(data.first_jump); }
 
     function renderForeignSurge(data) {
         const tbody = document.querySelector('#table-foreign-surge tbody');
+        msSubRows['table-foreign-surge'] = [];   // 2026-12-02: 위와 같은 이유
         const rows = msForeignSurgeRows(data);
         if (!tbody || !msSubBlockHeader('foreign-surge', rows,
-                `조건: ${data.foreign_surge_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 유동성 종목 전체 대상`)) return;
+                `조건: ${data.foreign_surge_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 유동성 종목 전체 대상${msHiddenNote(rows)}`)) return;
         if (!rows.length) {
-            tbody.innerHTML = msEmptyRowHtml('#table-foreign-surge');
+            tbody.innerHTML = msEmptyRowHtml('#table-foreign-surge', rows.hidden ? `★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 종목이 없어요 (${rows.hidden}건 숨김)` : undefined);
             return;
         }
         msSetSubRows('table-foreign-surge', rows);
@@ -2824,7 +2844,7 @@
         institution_net: r => Number(r.institution_net ?? -Infinity),
         foreign_hold_chg5: r => Number(r.foreign_hold_chg5 ?? -Infinity),
         foreign_net5_eok: r => Number(r.foreign_net5_eok ?? -Infinity),
-        prev3_chg_pct: r => Number(r.prev3_chg_pct ?? -Infinity),
+        run3_pct: r => Number(r.run3_pct ?? -Infinity),
         // AI 추천 종목 표(2026-12-02)
         signal_date: r => Number(r.date_raw ?? -Infinity),
         proba: r => Number(r.proba ?? -Infinity),
@@ -2905,7 +2925,7 @@
           <td class="right ${msPnlClass(r.foreign_net)}">${r.foreign_net != null ? msFmtEok(r.foreign_net) : '-'}</td>
           ${msPicksPriceCellsHtml(r)}
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
-          <td class="right ${msPnlClass(r.prev3_chg_pct)}">${r.prev3_chg_pct != null ? msFmtPct(r.prev3_chg_pct / 100) : '-'}</td>
+          ${msRun3CellHtml(r)}
           <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
           <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
         </tr>`;
@@ -2992,7 +3012,7 @@
         });
     }
 
-    function renderInterestPicks(data, requestedDate) {
+    function renderInterestPicks(data, requestedDate, keepLive) {
         const statusEl = document.getElementById('ms-picks-status');
         const discEl = document.getElementById('ms-picks-disclaimer');
         const countEl = document.getElementById('count');
@@ -3010,7 +3030,9 @@
         const isPastDate = !!requestedDate && requestedDate !== todayStr;
         // 과거 날짜 조회면 '가격'(추천 당시 가격) 컬럼을 보이고, '현재가'엔 실제 현재가를 채운다.
         msPicksShowLive = isPastDate;
-        msPicksLivePrice.clear();   // 다시 불러올 때마다 실제 현재가를 새로 조회
+        // 날짜를 바꿔 다시 불러올 때마다 실제 현재가를 새로 조회. 같은 날짜의 30초 자동 갱신(keepLive)은 이전 값을 유지해
+        // '조회 중...'이 30초마다 깜박이거나, 조회가 30초 넘게 걸릴 때 영원히 남는 일이 없게 한다(값은 아래에서 다시 갱신).
+        if (!keepLive) msPicksLivePrice.clear();
         const pricePickTh = document.getElementById('th-picks-price');
         if (pricePickTh) pricePickTh.style.display = isPastDate ? '' : 'none';
         // 아래 참고 표(외국인 지분율 급증·첫 급등)도 같은 규칙(2026-11-29)
@@ -3042,7 +3064,7 @@
         renderFirstJump(data);
         renderForeignSurge(data);
         renderForeignBasis(data);
-        if (isPastDate) loadPicksLivePrices([...picks, ...((data.after_close || {}).new_picks || []),
+        if (isPastDate) loadPicksLivePrices(!!keepLive, [...picks, ...((data.after_close || {}).new_picks || []),
                                              ...(msFirstJumpRows(data) || []), ...(msForeignSurgeRows(data) || [])]);
     }
 
@@ -3072,10 +3094,10 @@
     }
 
     // rows: 추천 + 참고 표(첫 급등·외국인 급증) 종목 — 실제 현재가를 한 번에 조회한다
-    async function loadPicksLivePrices(rows) {
+    async function loadPicksLivePrices(refresh, rows) {
         const token = ++msPicksLiveToken;
         // 2026-10-05: 종목당 1회씩 순서대로 부르던 것을 키움 ka10095(다종목 조회) 1회로 바꿨다.
-        const codes = [...new Set(rows.map(p => p.stock_code).filter(c => c && !msPicksLivePrice.has(c)))];
+        const codes = [...new Set(rows.map(p => p.stock_code).filter(c => c && (refresh || !msPicksLivePrice.has(c))))];
         if (!codes.length) return;
         let prices = {};
         try {
@@ -3181,6 +3203,7 @@
           <td class="${labelClass}">${msLabelCellHtml(p)}</td>
           ${msPicksPriceCellsHtml(p)}
           <td class="right ${msPnlClass(p.today_price_change_pct)}">${msFmtPct((p.today_price_change_pct || 0) / 100)}</td>
+          ${msRun3CellHtml(p)}
           <td class="right">${msFmtAmount1(p.current_trading_value)}</td>
           <td class="right">${msFmtPct((p.trading_value_change_pct || 0) / 100, 0)}</td>
           <td class="right ${msPnlClass(p.foreign_net)}">${p.foreign_net != null ? msFmtEok(p.foreign_net) : '-'}</td>
