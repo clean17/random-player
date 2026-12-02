@@ -8,6 +8,7 @@ import uuid
 
 from app.accel import send_file_accel, guess_mimetype, POST_FILE_DIR
 from app.image import clean_filename, IMAGE_CACHE_SECONDS
+from app.response import ok, items, fail   # JSON 응답 공통 규칙(app/response.py)
 
 from app.repository.posts.PostDTO import PostDTO
 from app.repository.posts.posts import find_post, find_post_list, get_posts_count, insert_post, update_post, delete_post
@@ -98,13 +99,13 @@ def pin_post(post_id):
     user = find_user_by_username(current_user.get_id())
 
     if not post:
-        return jsonify({"result": "false", "comment": "존재하지 않는 게시글"}), 404
+        return fail("존재하지 않는 게시글", 404)
     if user.role != 'ADMIN':
-        return jsonify({"result": "false", "comment": "권한이 없습니다"}), 403
+        return fail("권한이 없습니다", 403)
 
     on = _mark_on_from_request()
     set_post_pinned(post.id, user.id, on)
-    return jsonify({"result": "true", "on": on}), 200
+    return ok({"on": on})
 
 @posts.route('/<string:post_id>/bookmark', methods=['POST'])
 @login_required
@@ -113,11 +114,11 @@ def bookmark_post(post_id):
     user = find_user_by_username(current_user.get_id())
 
     if not post:
-        return jsonify({"result": "false", "comment": "존재하지 않는 게시글"}), 404
+        return fail("존재하지 않는 게시글", 404)
 
     on = _mark_on_from_request()
     set_post_bookmarked(post.id, user.id, on)
-    return jsonify({"result": "true", "on": on}), 200
+    return ok({"on": on})
 
 @posts.route('/create', methods=['GET', 'POST'])
 @login_required
@@ -142,20 +143,10 @@ def edit_post(post_id):
     user = find_user_by_username(current_user.get_id()) # current_user.get_id(): 사용자 ID
 
     if not post:
-        return jsonify(
-            {
-                "result": "false",
-                "comment": "존재하지 않는 게시글"
-            }
-        ), 404
+        return fail("존재하지 않는 게시글", 404)
 
     if post.user_id != user.id:
-        return jsonify(
-            {
-                "result": "false",
-                "comment": "권한이 없습니다"
-            }
-        ), 403
+        return fail("권한이 없습니다", 403)
 
     if request.method == 'POST':
         user = find_user_by_username(current_user.get_id())
@@ -177,29 +168,14 @@ def delete_posts(post_id):
     user = find_user_by_username(current_user.get_id()) # current_user.get_id(): 사용자 ID
 
     if not post:
-        return jsonify(
-            {
-                "result": "false",
-                "comment": "존재하지 않는 게시글"
-            }
-        ), 404
+        return fail("존재하지 않는 게시글", 404)
 
     if post.user_id != user.id:
-        return jsonify(
-            {
-                "result": "false",
-                "comment": "권한이 없습니다"
-            }
-        ), 403
+        return fail("권한이 없습니다", 403)
 
     delete_post(post)
 
-    return jsonify(
-        {
-            "result": "true",
-            "comment": "삭제되었습니다."
-        }
-    ), 200
+    return ok(message="삭제되었습니다.")
 
 
 # ── 게시글 첨부파일(영상·일반 파일) ─────────────────────────────────────────────
@@ -225,7 +201,7 @@ def _post_file_kind(mimetype):
 def upload_post_files():
     files = request.files.getlist('files[]')
     if not files:
-        return jsonify({"error": "No file uploaded"}), 400
+        return fail("업로드할 파일이 없습니다", 400)
 
     sub = datetime.now().strftime('%Y%m')
     target_dir = os.path.join(POST_FILE_DIR, sub)
@@ -251,7 +227,7 @@ def upload_post_files():
             "kind": _post_file_kind(mimetype),
             "url": f"/posts/files/{sub}/{quote(stored)}",
         })
-    return jsonify({"status": "success", "files": saved})
+    return items(saved)
 
 
 @posts.route('/files/<path:rel>', methods=['GET'])

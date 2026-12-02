@@ -94,6 +94,20 @@ except Exception:
 - 상태 파일(`auto_trading/kiwoom_*_state.json`)은 `dirname(__file__)` 기준이다. 코드를 옮기면
   같이 옮겨야 한다 — 잃으면 쿨다운과 트레일링 진행상태가 초기화된다.
 
+## 서버 JSON 응답 공통 규칙 (2026-12-02 도입)
+
+새 API·고치는 API는 `app/response.py`의 헬퍼(`ok` / `item` / `items` / `paged` / `fail`)로 응답한다.
+`jsonify({"status": "success", ...})`, `{"result": "true", "comment": ...}` 같은 임의 형태를 새로 만들지 않는다.
+**형태 예시와 세부 규칙의 기준은 `app/response.py` 맨 위 docstring 한 곳**이다(여기엔 요약만 둔다).
+
+- 봉투: `{"status": 200, "success": true, "timestamp": "KST ISO8601(+09:00)", "data": {...}}`
+- 단건 `data.item`, 목록 `data.items`(페이지 있으면 `data.pagination{page,size,totalCount}`), 부가정보 `data.meta`
+- 실패: `data` 없이 `error{code,message}`, 본문 `status`는 실제 HTTP 상태코드와 항상 같다
+- 화면 JS는 `res.data.success`로 판단하고 실패 문구는 `error.message`를 읽는다
+- **적용 현황: `/posts`만 이전 완료.** 나머지 블루프린트(`/stocks` 등 약 125곳)는 아직 예전 형태 — 건드리는 김에
+  옮기되, 응답을 바꾸면 그 API를 읽는 화면 JS도 같은 커밋에서 같이 고친다(안 그러면 화면이 조용히 깨진다).
+- `/swagger`의 `JSON_ONLY_BLUEPRINTS`(현재 posts)는 JSON 응답 라우트만 문서에 남긴다. 이전한 블루프린트를 추가해도 된다.
+
 ## IDE `no-commit` 변경 목록은 커밋·푸시 금지
 
 JetBrains IDE의 `no-commit` changelist에 들어 있는 파일은 **커밋도 푸시도 하지 않는다.**

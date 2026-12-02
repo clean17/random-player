@@ -188,7 +188,7 @@
                     headers: {"Content-Type": "application/json"},
                     timeout: 3000 // 3초 초과시 자동 reject
                 }).then(async res => {
-                    if ("true" === res.data.result) {
+                    if (res.data.success) {
                         goPostList(true);
                     }
                 }).catch(error => {
@@ -207,15 +207,15 @@
                     headers: {"Content-Type": "application/json"},
                     timeout: 3000
                 }).then(res => {
-                    if ("true" !== res.data.result) return;
-                    const on = !!res.data.on;
+                    if (!res.data.success) return;
+                    const on = !!res.data.data.on;
                     btn.dataset.on = on ? '1' : '0';
                     btn.classList.toggle('is-on', on);
                     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
                     btn.textContent = render(on);
                 }).catch(err => {
                     console.error(err);
-                    showDebugToast(err.response?.data?.comment || '처리에 실패했습니다.');
+                    showDebugToast(err.response?.data?.error?.message || '처리에 실패했습니다.');
                 }).finally(() => {
                     btn.disabled = false;
                 });

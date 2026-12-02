@@ -139,7 +139,7 @@ const PostAttach = (function () {
             const res = await fetch(UPLOAD_URL, { method: 'POST', body: formData });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
-            return (data.files && data.files[0]) || null;
+            return (data.data && data.data.items && data.data.items[0]) || null;   // 공통 응답 규칙(app/response.py)
         } catch (err) {
             console.error('[PostAttach] upload failed', file.name, err);
             if (typeof showDebugToast === 'function') showDebugToast('파일 업로드 실패: ' + file.name);
