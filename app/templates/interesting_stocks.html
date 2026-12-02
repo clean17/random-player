@@ -168,6 +168,10 @@
             font-size: 12px;
             font-weight: 400;
         }
+        /* 2026-12-02 추천종목 탭 표의 헤더는 전부 왼쪽 정렬(사용자 요청) — 값 칸(td.right)은 그대로 오른쪽 정렬.
+           interest_stocks.css의 '.table .right { text-align: right }'보다 우선하도록 id로 한정한다. */
+        #tab-picks table.table thead th,
+        #tab-picks table.table thead th.right { text-align: left; }
         /* 종목 아이콘(회사 로고 없이 이름 첫 글자 + 코드 기반 고정 색상, 2026-08-28) —
            아이콘 마크업(msStockNameCellHtml)을 쓰는 표에만. 다른 테이블(체결이력 등)의
            .ms-stock-name은 아이콘 없이 기존 한 줄 텍스트 그대로라 flex를 걸지 않는다.
@@ -869,11 +873,12 @@
                         title="등급 (★ 점수 5점 만점). 점수에 마우스를 올리면 충족/미충족 조건이 보입니다">추천 점수</th>
                     <th class="right">현재가</th>
                     <!-- 과거 날짜 조회 때만 보이는 '추천 당시 가격' 컬럼(2026-11-17 헤더명 '가격' -> '당시 가격', 2026-12-02 '당시 가격' -> '신호가').
-                         같은 날 '3일간 등락률' 별도 칸은 '등락률(3일)' 한 칸으로 합침: 오늘 등락률 (3일 등락률) — 사용자 요청.
+                         '등락률(금일)'과 '등락률(금일 포함 3일)' 두 칸(2026-12-02 사용자 요청: 한 칸으로 합쳤다가 다시 분리).
                          2026-11-29 순서 변경: 현재가 → 당시 가격 → 등락률 -->
                     <th class="right" id="th-picks-price" style="display:none;"
                         title="그 날짜에 추천이 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">신호가</th>
-                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률 (괄호: 오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1). 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%). 정렬은 오늘 등락률 기준">등락률(3일)</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률">등락률<br><small style="font-weight:400;opacity:.7;">(금일)</small></th>
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">등락률<br><small style="font-weight:400;opacity:.7;">(금일 포함 3일)</small></th>
                     <th class="right ms-sortable" data-sort="current_trading_value"
                         title="오늘(과거 날짜면 그날 추천 생성 시점) 누적 거래대금">거래대금</th>
                     <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
@@ -905,7 +910,8 @@
                     <th class="right">현재가</th>
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">신호가</th>
-                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률 (괄호: 오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1). 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%). 정렬은 오늘 등락률 기준">등락률(3일)</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률">등락률<br><small style="font-weight:400;opacity:.7;">(금일)</small></th>
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">등락률<br><small style="font-weight:400;opacity:.7;">(금일 포함 3일)</small></th>
                     <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
                     <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
                     <th class="right ms-sortable" data-sort="foreign_net">외국인 순매수</th>
@@ -933,17 +939,18 @@
                     <th>종목명</th>
                     <th class="right ms-sortable" data-sort="score" title="추천 v2 점수(5점 만점)">추천 점수</th>
                     <!-- 2026-11-29: 지분율·5일 변화 두 칸을 위 표들과 같은 한 칸(msForeignHoldHtml)으로 합침.
-                         순서: 추천 점수 → 지분율 → 5일 합계 → 금일 순매수(2026-12-02) → 현재가 → 당시 가격 → 등락률 → 거래대금 → 거래대금 증가율. 기준일 칸은 제거
+                         순서: 추천 점수 → 지분율 → 순매수(직전 5일 합계) → 순매수(금일, 2026-12-02) → 현재가 → 당시 가격 → 등락률 → 거래대금 → 거래대금 증가율. 기준일 칸은 제거
                          (기준일은 지분율 헤더 둘째 줄과 셀 툴팁에 나온다) -->
                     <th class="right ms-sortable" data-sort="foreign_hold_chg5" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
-                    <th class="right ms-sortable" data-sort="foreign_net5_eok" title="기준일 포함 최근 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원">외국인 순매수(5일 합계)</th>
+                    <th class="right ms-sortable" data-sort="foreign_net5_eok" title="오늘을 뺀 직전 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원. 마지막 날짜는 셀에 마우스를 올리면 나오는 기준일(매일 18:40 수집)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(직전 5일 합계)</small></th>
                     <!-- 2026-12-02 추가: 그 회차 생성 시점 금일 외국인 순매수(장중 잠정치). 이전 생성분엔 값이 없어 '-' -->
-                    <th class="right ms-sortable" data-sort="foreign_net" title="그 회차 생성 시점의 금일 외국인 순매수(장중 잠정치, 키움 ka10059)">외국인 순매수(금일)</th>
+                    <th class="right ms-sortable" data-sort="foreign_net" title="그 회차 생성 시점의 금일 외국인 순매수(장중 잠정치, 키움 ka10059)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(금일)</small></th>
                     <th class="right">현재가</th>
                     <!-- 과거 날짜 조회 때만 보임(위 추천 표와 같은 규칙·순서, 2026-11-29) -->
                     <th class="right picks-past-price" style="display:none;"
                         title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">신호가</th>
-                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률 (괄호: 오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1). 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%). 정렬은 오늘 등락률 기준">등락률(3일)</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률">등락률<br><small style="font-weight:400;opacity:.7;">(금일)</small></th>
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">등락률<br><small style="font-weight:400;opacity:.7;">(금일 포함 3일)</small></th>
                     <!-- 2026-11-29 추가. 2026-11-29 이전 생성분엔 값이 없어 '-' -->
                     <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
                     <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
@@ -2112,13 +2119,16 @@
     // 2026-12-02 '등락률(3일)' 칸(추천·정규장 마감 후 참고·외국인 급증 표 공통): 오늘 등락률 + 괄호 안 3일 등락률(run3_pct).
     // 처음엔 '3일간 등락률' 별도 칸이었는데 사용자 요청으로 한 칸으로 합쳤다. 기준은 job/interest_stock_picks.py RUN3_EXCLUDE_PCT와 같게.
     const MS_RUN3_WARN_PCT = 20;
+    // 2026-12-02 두 칸으로 다시 분리(사용자 요청): 등락률(금일) / 등락률(3일).
+    function msChgTodayCellHtml(r) {
+        return `<td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>`;
+    }
     function msChgRun3CellHtml(r) {
-        const today = `<span class="${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</span>`;
         const v = r.run3_pct;
-        if (v == null) return `<td class="right">${today}</td>`;
+        if (v == null) return `<td class="right">-</td>`;
         const warn = Number(v) >= MS_RUN3_WARN_PCT;
-        const run3 = `<span class="${msPnlClass(v)}"${warn ? ' style="font-weight:700;" title="3일 +20% 이상 — 백테스트에서 이후 10일 성과가 약했던 구간(추천 표에서는 제외)"' : ' title="오늘 포함 3거래일 누적 등락률"'}>(${msFmtPct(v / 100)})</span>`;
-        return `<td class="right">${today} ${run3}</td>`;
+        const tip = warn ? ' title="3일 +20% 이상 — 백테스트에서 이후 10일 성과가 약했던 구간(추천 표에서는 제외)"' : ' title="오늘 포함 3거래일 누적 등락률"';
+        return `<td class="right ${msPnlClass(v)}"${warn ? ' style="font-weight:700;"' : ''}${tip}>${msFmtPct(v / 100)}</td>`;
     }
 
     function msPnlClass(n) {
@@ -2710,6 +2720,7 @@
         label: msPickScore,
         upside_tier: msPickScore,
         today_price_change_pct: p => Number(p.today_price_change_pct ?? -Infinity),
+        run3_pct: p => Number(p.run3_pct ?? -Infinity),
         trading_value_change_pct: p => Number(p.trading_value_change_pct ?? -Infinity),
         current_trading_value: p => Number(p.current_trading_value ?? -Infinity),
         foreign_net: p => Number(p.foreign_net ?? -Infinity),
@@ -2726,7 +2737,7 @@
         const ch = Number(p.foreign_hold_chg5);
         const chText = `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%p`;
         const surge = ch >= MS_FOREIGN_SURGE_PP;
-        const title = `기준일 ${p.foreign_flow_date ?? '-'}, 외국인 순매수(5일 합계) ${p.foreign_net5_eok != null ? p.foreign_net5_eok + '억' : '-'}`;
+        const title = `기준일 ${p.foreign_flow_date ?? '-'}, 외국인 순매수(직전 5일 합계) ${p.foreign_net5_eok != null ? p.foreign_net5_eok + '억' : '-'}`;
         return `<span title="${title}">${hold} <span class="${msPnlClass(ch)}"${surge ? ' style="font-weight:700;"' : ''}>(${chText}${surge ? ' 급증' : ''})</span></span>`;
     }
 
@@ -2836,6 +2847,7 @@
     const MS_SUB_SORT_GETTERS = {
         score: r => Number(r.points ?? (r.score != null ? r.score * 5 : -Infinity)),
         today_price_change_pct: r => Number(r.today_price_change_pct ?? -Infinity),
+        run3_pct: r => Number(r.run3_pct ?? -Infinity),
         current_trading_value: r => Number(r.current_trading_value ?? -Infinity),
         trading_value_change_pct: r => Number(r.trading_value_change_pct ?? -Infinity),
         foreign_net: r => Number(r.foreign_net ?? -Infinity),
@@ -2921,6 +2933,7 @@
           <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
           <td class="right ${msPnlClass(r.foreign_net)}">${r.foreign_net != null ? msFmtEok(r.foreign_net) : '-'}</td>
           ${msPicksPriceCellsHtml(r)}
+          ${msChgTodayCellHtml(r)}
           ${msChgRun3CellHtml(r)}
           <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
           <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
@@ -3198,6 +3211,7 @@
           </td>` : ''}
           <td class="${labelClass}">${msLabelCellHtml(p)}</td>
           ${msPicksPriceCellsHtml(p)}
+          ${msChgTodayCellHtml(p)}
           ${msChgRun3CellHtml(p)}
           <td class="right">${msFmtAmount1(p.current_trading_value)}</td>
           <td class="right">${msFmtPct((p.trading_value_change_pct || 0) / 100, 0)}</td>
