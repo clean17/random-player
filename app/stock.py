@@ -9,7 +9,7 @@ from flask import Blueprint, current_app, render_template, jsonify, request, sen
 from flask_login import login_required, current_user
 from app.repository.stocks.StockDTO import StockDTO
 from app.repository.stocks.stocks import merge_daily_interest_stocks, get_interest_stocks, get_interest_stocks_info, \
-    update_stock_list, get_stock_list, delete_delisted_stock, update_interest_stock_graph, \
+    update_stock_list, get_stock_list, delete_delisted_stock, delist_stock, update_interest_stock_graph, \
     update_interest_stock_graph_bulk, \
     update_interest_stock_list_close, upsert_favorite_stocks, get_favorite_stocks, get_favorite_stocks_info_api, \
     get_favorite_stocks_latest, \
@@ -721,6 +721,21 @@ def delete_delisted_stock_stocks():
         }, 500
 
     return {"status": "success", "result": "200"}, 200
+
+
+# 2026-12-02: 0_periodically_fetch_stock_data가 '정상 거래 중이던 종목의 시세가 2거래일 이상 끊김'을 상장폐지로 간주해 호출한다.
+# /delisted-stock과 같은 방식(로그인 없이 배치에서 호출)이라 국장(kor) 6자리 종목코드만 받는다.
+@stock.route("/delist-stock", methods=["POST"])
+def delist_stock_route():
+    code = str((request.get_json(silent=True) or {}).get("stock_code") or "").strip()
+    if not re.fullmatch(r"\d{6}", code):
+        return {"status": "error", "message": "stock_code(6자리) 필요"}, 400
+    try:
+        n = delist_stock(code)
+    except Exception as e:
+        return {"status": "error", "message": str(e)}, 500
+    print(f"[stock] 상장폐지 간주 제거: {code} ({n}행)")
+    return {"status": "success", "updated": n}, 200
 
 
 @stock.route("/<nation>", methods=["GET"])

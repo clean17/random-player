@@ -44,6 +44,17 @@ def delete_delisted_stock(conn=None):
     return deleted_count
 
 
+# 2026-12-02: 시세가 2거래일 이상 끊긴 종목을 상장폐지로 간주해 목록에서 뺀다(flag=FALSE, 행은 지우지 않는다).
+# ⚠️ update_stock_list(upsert)는 flag를 TRUE로 되돌리지 않는다 — 오판으로 제거됐다면 수동으로
+#    `update stocks set flag = TRUE where stock_code = '...'` 로 복구해야 한다.
+@db_transaction
+def delist_stock(stock_code: str, nation: str = 'kor', conn=None) -> int:
+    sql = "update stocks set flag = FALSE where nation = %s and stock_code = %s and flag = TRUE;"
+    with conn.cursor() as cur:
+        cur.execute(sql, (nation, stock_code))
+        return cur.rowcount
+
+
 # 30분마다 종가, 로고를 수정
 @db_transaction
 def update_interest_stock_list_close(rows: Sequence[Tuple[float, str, str, str]], conn=None, batch_size: int = 500) -> None:
