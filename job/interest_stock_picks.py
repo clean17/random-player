@@ -206,6 +206,13 @@ FOREIGN_SURGE_DAYS = 5        # 지분율 변화를 보는 거래일 수
 FOREIGN_SURGE_PP = 2.0        # 이 %p 이상이면 '급증'
 FOREIGN_SURGE_LIST_N = 20     # 화면 목록 최대 개수
 FOREIGN_SURGE_SHOW_MIN_POINTS = 2.0   # 화면이 이 점수(5점 만점) 미만 행을 숨긴다(interesting_stocks.html MS_SUB_MIN_SCORE5와 같게)
+# 2026-12-03 현재 보유 비중 최소 기준 — 미만이면 화면에서 회색 배경(행은 남긴다. interesting_stocks.html MS_FOREIGN_SURGE_MIN_HOLD와 같게).
+# 근거(키움 ka10008 외국인 지분율 2024-09~2026-11, 2,012종목, 유동성 유니버스, 지분율 2거래일 지연 반영, 10일 시장 대비):
+#   5일 +2%p 급증 전체 4,963건 +0.61%p / 보유 3~5% -0.87, 5~7% -1.45, 7~10% +0.86, 10~15% +2.62, 20%↑ +2.40%p
+#   보유 10%↑만 1,773건 +2.38%p(기간별 24.9~25.8 +1.07 / 25.9~26.8 +2.65 / 26.9~ +3.08), 10일 내 -10%↓ 29%→25%.
+#   15·20%로 올려도 나아지지 않음. 5일 전 비중 0~2% 바닥에서 튄 급증은 -1.52%p(승률 36%) — 빛샘전자(11/23 1.95→11/27 4.90%) 사례.
+#   점수 2↑ 안에서도 전체 +0.66 → 보유 10%↑ +2.33%p. 1거래일 지연으로 해도 결론 같음.
+FOREIGN_SURGE_MIN_HOLD = 10.0
 _FOREIGN_CACHE: Dict = {'mtime': None, 'table': None}
 
 
@@ -533,7 +540,8 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
         'foreign_surge': foreign_surge,            # 외국인 지분율 5일 +2%p↑ (참고 표시용)
         # 2026-12-02: 16시 이후 회차만 — 그날 15:20 확정 목록 종목의 최신 수급(load_display_picks가 덮어씀)
         'fixed_flow': fixed_flow,
-        'foreign_surge_rule': '외국인 지분율 %d거래일 +%.0f%%p 이상' % (FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP),
+        'foreign_surge_rule': '외국인 지분율 %d거래일 +%.0f%%p 이상, 현재 보유 %.0f%% 미만은 회색' % (
+            FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP, FOREIGN_SURGE_MIN_HOLD),
         'first_jump': first_jump,                  # 조용하던 종목의 첫 급등 (참고 표시용)
         'first_jump_rule': '오늘 +%.0f~%.0f%%, 직전 %d거래일 +8%%↑ 없음, 60일선 이격 하위 %.0f%%, 종가위치 %.1f↑' % (
             FIRST_JUMP_CHG_MIN, FIRST_JUMP_CHG_MAX, FIRST_JUMP_QUIET_DAYS, FIRST_JUMP_MA60_PCT * 100, FIRST_JUMP_CLV_MIN),
@@ -634,14 +642,14 @@ def ensure_pick_graphs(targets: Dict[str, str], date_str: str) -> int:
 def log_config():
     """서버 시작 시 실제 적용 값을 한 줄로 남긴다(재시작 후 새 값 반영 확인용)."""
     _log.info('[config] interest_stock_picks v2: 스케줄 %s [%s], 등락 %.0f~%.0f%%, 폭발 %.0f배 미만, 유니버스 종가 %d↑ 20일거래대금 %.0f억↑, '
-              '점수(5점 만점) %g점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %g점↑/매수 %g점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d), '
+              '점수(5점 만점) %g점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %g점↑/매수 %g점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d, 보유 %.0f%% 미만 회색), '
               '첫 급등=+%.0f~%.0f%%/직전%d일 8%%↑없음/60일이격 하위%.0f%%/종가위치 %.1f↑, '
               '3일간 등락률(정규장 종가 기준)=%d거래일 %.0f%%↑ 추천 제외·화면 강조, '
               '그래프=추천+외국인급증(★%.1f↑) 종목 중 오늘 파일 없는 것만 생성(종목당 최대 %d회 시도), 조건=%s',
               SCHEDULE_DESC, ' '.join('%sh:%sm' % (h, m) for _, h, m in SCHEDULE_CRONS),
               CHG_MIN, CHG_MAX, EXPLODE_X, UNIVERSE_MIN_CLOSE, UNIVERSE_MIN_AMT20 / 1e8,
               MIN_POINTS, MAX_N, FREEZE_HHMM[:2], FREEZE_HHMM[2:], STRONG_POINTS, BUY_POINTS,
-              FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP, FOREIGN_SURGE_LIST_N,
+              FOREIGN_SURGE_DAYS, FOREIGN_SURGE_PP, FOREIGN_SURGE_LIST_N, FOREIGN_SURGE_MIN_HOLD,
               FIRST_JUMP_CHG_MIN, FIRST_JUMP_CHG_MAX, FIRST_JUMP_QUIET_DAYS, FIRST_JUMP_MA60_PCT * 100, FIRST_JUMP_CLV_MIN,
               RUN3_DAYS, RUN3_EXCLUDE_PCT,
               FOREIGN_SURGE_SHOW_MIN_POINTS, GRAPH_MAX_TRIES,

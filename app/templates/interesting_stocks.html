@@ -179,6 +179,12 @@
            .ms-stock-name은 아이콘 없이 기존 한 줄 텍스트 그대로라 flex를 걸지 않는다.
            2026-09-08: 추천종목 탭(#table-picks)도 같은 컴포넌트를 쓰면서 이 규칙이
            #table-mystocks-holdings에만 있어 아이콘 레이아웃이 깨졌었다 — 추가. */
+        /* 2026-12-03 외국인 급증 표: 현재 보유 비중 10% 미만 행은 회색 배경(msForeignSurgeRowHtml). 처음엔 opacity로 흐리게 → 회색 배경 → 같은 날 회색 배경 + 글자 흐리게(사용자 요청).
+           배경은 tr에, opacity는 td에 줘서 배경색은 그대로 두고 글자·배지만 흐려지게 한다. */
+        #table-foreign-surge tr.ms-fs-low-hold { background: #eceff1; }
+        #table-foreign-surge tr.ms-fs-low-hold > td { background: transparent; opacity: .5; }
+        #table-foreign-surge tr.ms-fs-low-hold:hover { background: #e2e6e9; }
+        #table-foreign-surge tr.ms-fs-low-hold:hover > td { opacity: .85; }
         #table-mystocks-holdings .ms-stock-name,
         #table-picks .ms-stock-name,
         #table-after-close .ms-stock-name,
@@ -966,7 +972,7 @@
                     <th class="right ms-sortable" data-sort="foreign_net5_eok" title="오늘을 뺀 직전 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원. 마지막 날짜는 셀에 마우스를 올리면 나오는 기준일(매일 18:40 수집)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(직전 5일 합계)</small></th>
                     <!-- 2026-12-02 추가: 그 회차 생성 시점 오늘 외국인 순매수(장중 잠정치). 이전 생성분엔 값이 없어 '-' -->
                     <th class="right ms-sortable" data-sort="foreign_net" title="그 회차 생성 시점의 오늘 외국인 순매수(장중 잠정치, 키움 ka10059)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(오늘)</small></th>
-                    <th class="right ms-sortable" data-sort="foreign_hold_chg5" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조. 지분율 10% 미만 행은 회색 배경(2년 백테스트: 급증 중 보유 10%↑ 10일 시장 대비 +2.4%p, 3~7%는 -0.9~-1.5%p)">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -2846,7 +2852,7 @@
         msSubRows['table-foreign-surge'] = [];   // 2026-12-02: 위와 같은 이유
         const rows = msForeignSurgeRows(data);
         if (!tbody || !msSubBlockHeader('foreign-surge', rows,
-                `조건: ${data.foreign_surge_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 유동성 종목 전체 대상${msHiddenNote(rows)}`)) return;
+                `조건: ${data.foreign_surge_rule || ''}${(data.foreign_surge_rule || '').includes('보유') ? '' : `, 현재 보유 ${MS_FOREIGN_SURGE_MIN_HOLD}% 미만은 회색`}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 유동성 종목 전체 대상${msHiddenNote(rows)}`)) return;
         if (!rows.length) {
             tbody.innerHTML = msEmptyRowHtml('#table-foreign-surge', rows.hidden ? `★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 종목이 없어요 (${rows.hidden}건 숨김)` : undefined);
             return;
@@ -2901,6 +2907,10 @@
                 return Number.isNaN(d) ? 0 : sign * d;   // 둘 다 값 없음(-Infinity - -Infinity) 등
             });
         }
+        // 2026-12-03: 외국인 급증 표는 보유 10%↑ 행 → 회색 행(msFsLowHold) 순. 각 묶음 안에서는 위 정렬(또는 원래 순서) 유지
+        if (tableId === 'table-foreign-surge') {
+            rows = [...rows.filter(r => !msFsLowHold(r)), ...rows.filter(r => msFsLowHold(r))];
+        }
         tbody.innerHTML = rows.map(MS_SUB_ROW_HTML[tableId]).join('');
         document.querySelectorAll(`#${tableId} thead [data-sort]`).forEach(el => {
             const active = !!st && el.dataset.sort === st.key;
@@ -2937,9 +2947,15 @@
         </tr>`;
     }
 
+    // 2026-12-03 현재 보유 비중 10% 미만은 회색 배경(행은 남김). job/interest_stock_picks.py FOREIGN_SURGE_MIN_HOLD와 같게 —
+    // 2년 백테스트: 급증 중 보유 10%↑ 10일 시장 대비 +2.4%p, 3~7%는 -0.9~-1.5%p(바닥에서 튄 급증이 약함, 빛샘전자 사례).
+    const MS_FOREIGN_SURGE_MIN_HOLD = 10;
+    const msFsLowHold = r => r.foreign_hold_ratio != null && Number(r.foreign_hold_ratio) < MS_FOREIGN_SURGE_MIN_HOLD;
     function msForeignSurgeRowHtml(r) {
+        const low = msFsLowHold(r);
+        const lowAttr = low ? ` class="ms-fs-low-hold" title="외국인 보유 비중 ${Number(r.foreign_hold_ratio).toFixed(1)}% — ${MS_FOREIGN_SURGE_MIN_HOLD}% 미만. 2년 백테스트에서 보유 10% 미만 급증은 10일 성과가 시장보다 약했음(10%↑ +2.4%p)"` : '';
         return `
-        <tr>
+        <tr${lowAttr}>
           <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks) + msAiBadgeHtml(r.stock_code))}</td>
           <td class="right">${msScore5(r.points)} ${msGraphBtnHtml(r)}</td>
           ${msPicksPriceCellsHtml(r)}
@@ -3083,7 +3099,8 @@
         if (discEl) discEl.textContent = data.disclaimer || '';
 
         // 2026-12-02: 아래 '외국인 지분율 급증' 표(화면에 보이는 행 기준)에 있는 종목은 추천 표 종목명에 '외국인' 배지
-        msForeignSurgeCodes = new Set((msForeignSurgeRows(data) || []).map(r => r.stock_code));
+        // 2026-12-03: 보유 비중 10% 미만으로 회색 배경인 행(msFsLowHold)은 배지를 붙이지 않는다(사용자 요청)
+        msForeignSurgeCodes = new Set((msForeignSurgeRows(data) || []).filter(r => !msFsLowHold(r)).map(r => r.stock_code));
         renderInterestPicksRows(msSortPicks(picks));
         renderAfterClose(data);
         renderFirstJump(data);
