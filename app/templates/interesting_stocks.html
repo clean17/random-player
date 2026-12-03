@@ -423,6 +423,11 @@
         /* 추천종목 그래프 버튼 + 보기 창 (2026-12-03) */
         .ms-graph-btn { border: none; background: none; padding: 0 2px; margin-left: 2px; cursor: pointer; color: #777; vertical-align: middle; line-height: 1; }
         .ms-graph-btn:hover { color: #1a73e8; }
+        /* 2026-12-03: 그래프 버튼은 종목명 칸 오른쪽 끝(msNameWithGraphBtn). 처음엔 추천/점수 칸 글자 뒤에 붙여서
+           글자 길이에 따라 행마다 위치가 달라 줄이 안 맞았다(사용자 지적). .ms-stock-name 밖에 둬서 종목명 클릭(네이버)과 안 겹치게 */
+        .ms-name-graph { display: flex; align-items: center; gap: 6px; }
+        .ms-name-graph > .ms-stock-name { flex: 1 1 auto; min-width: 0; }
+        .ms-name-graph > .ms-graph-btn { flex: 0 0 auto; margin-left: auto; display: inline-flex; padding: 4px; }
         #ms-graph-overlay { display: none; position: fixed; inset: 0; z-index: 100000; /* 상단바(.top-bar, z-index 10000)보다 위 */ background: rgba(0,0,0,.65); align-items: center; justify-content: center; padding: 4px; }
         #ms-graph-overlay .ms-graph-box { position: relative; background: #fff; border-radius: 14px; width: min(95vw, 1500px); max-height: 98vh; overflow: hidden; box-sizing: border-box; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
         #ms-graph-overlay .ms-graph-scroll { max-height: 98vh; overflow-x: hidden; overflow-y: auto; padding: 10px 12px; box-sizing: border-box; border-radius: 14px; }
@@ -2980,8 +2985,8 @@
         const lowAttr = low ? ` class="ms-fs-low-hold" title="외국인 보유 비중 ${Number(r.foreign_hold_ratio).toFixed(1)}% — ${MS_FOREIGN_SURGE_MIN_HOLD}% 미만. 2년 백테스트에서 보유 10% 미만 급증은 10일 성과가 시장보다 약했음(10%↑ +2.4%p)"` : '';
         return `
         <tr${lowAttr}>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks) + msAiBadgeHtml(r.stock_code))}</td>
-          <td class="right">${msScore5(r.points)} ${msGraphBtnHtml(r)}</td>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks) + msAiBadgeHtml(r.stock_code)), r)}</td>
+          <td class="right">${msScore5(r.points)}</td>
           <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
           <td class="right ${msPnlClass(r.foreign_net)}">${r.foreign_net != null ? msFmtEok(r.foreign_net) : '-'}</td>
           <td class="right">${msForeignHoldHtml(r)}</td>
@@ -3045,7 +3050,8 @@
         const done = r.elapsed >= r.horizon;
         return `
         <tr>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(inPicks) + msForeignBadgeHtml(r.stock_code))}</td>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(inPicks) + msForeignBadgeHtml(r.stock_code)), r,
+                r.graph_file ? `https://chickchick.kr/image/lgbm-stocks/kr/${encodeURIComponent(r.graph_file)}` : '')}</td>
           <td>${md(r.date)}</td>
           <td class="right">${r.proba != null ? Number(r.proba).toFixed(1) + '%' : '-'}</td>
           <td class="right">${won(r.signal_price)}</td>
@@ -3141,15 +3147,22 @@
     const MS_GRAPH_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" '
         + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>';
     const msEscAttr = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
-    function msGraphBtnHtml(r) {
+    // url을 주면 그 이미지를 연다(2026-12-03 AI 추천 종목 표: LGBM이 만든 그래프 /image/lgbm-stocks/kr/<graph_file>).
+    // 없으면 추천 그래프(msPickGraphUrl).
+    function msGraphBtnHtml(r, url) {
         if (!r || !r.stock_code || !r.stock_name) return '';
-        return `<button type="button" class="ms-graph-btn" data-code="${msEscAttr(r.stock_code)}" data-name="${msEscAttr(r.stock_name)}" `
+        return `<button type="button" class="ms-graph-btn" data-code="${msEscAttr(r.stock_code)}" data-name="${msEscAttr(r.stock_name)}"${url ? ` data-url="${msEscAttr(url)}"` : ''} `
             + `title="그래프 보기" aria-label="그래프 보기">${MS_GRAPH_SVG}</button>`;
+    }
+    // 2026-12-03 종목명 칸 + 오른쪽 끝 그래프 버튼(추천·정규장 마감 후 참고·외국인 급증 표)
+    function msNameWithGraphBtn(nameHtml, r, url) {
+        const btn = msGraphBtnHtml(r, url);
+        return btn ? `<div class="ms-name-graph">${nameHtml}${btn}</div>` : nameHtml;
     }
     function msPickGraphUrl(code, name) {
         return `https://chickchick.kr/image/stock-graphs/interest/${encodeURIComponent(`${msPicksGraphDate} ${name} [${code}].webp`)}`;
     }
-    function msOpenPickGraph(code, name) {
+    function msOpenPickGraph(code, name, lgbmUrl) {
         let ov = document.getElementById('ms-graph-overlay');
         if (!ov) {
             ov = document.createElement('div');
@@ -3164,19 +3177,20 @@
         }
         // 2026-12-03: 그래프가 아직 없으면 빈 모달 대신 토스트(common.js showDebugToast)로 알린다 —
         // 이미지를 먼저 받아보고(브라우저 캐시에 남아 바로 뜸) 성공했을 때만 모달을 연다.
-        const url = msPickGraphUrl(code, name);
+        const url = lgbmUrl || msPickGraphUrl(code, name);
         const probe = new Image();
         probe.onload = () => {
             ov.querySelector('.ms-graph-title').textContent = `${name} (${code})`;
             ov.querySelector('.ms-graph-img').src = url;
             ov.style.display = 'flex';
         };
-        probe.onerror = () => showDebugToast(`${name} 그래프가 아직 없어요. 추천이 만들어지고 1~2분 안에 자동 생성됩니다.`, 4000);
+        probe.onerror = () => showDebugToast(lgbmUrl ? `${name} AI 추천 그래프를 찾지 못했어요.`
+            : `${name} 그래프가 아직 없어요. 추천이 만들어지고 1~2분 안에 자동 생성됩니다.`, 4000);
         probe.src = url;
     }
     document.addEventListener('click', e => {
         const b = e.target.closest('.ms-graph-btn');
-        if (b) msOpenPickGraph(b.dataset.code, b.dataset.name);
+        if (b) msOpenPickGraph(b.dataset.code, b.dataset.name, b.dataset.url);
     });
 
     let msPicksShowLive = false;                 // 과거 날짜 조회 중이면 true — 가격/현재가 컬럼을 나눠 보여준다
@@ -3302,7 +3316,7 @@
             const labelClass = (p.label === '적극매수' || p.label === '매수') ? 'ms-positive' : '';
             return `
         <tr>
-          <td>${msStockNameCellHtml(p.stock_name, p.stock_code, p.logo_url, p.audit_info, undefined, msForeignBadgeHtml(p.stock_code) + msAiBadgeHtml(p.stock_code))}</td>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(p.stock_name, p.stock_code, p.logo_url, p.audit_info, undefined, msForeignBadgeHtml(p.stock_code) + msAiBadgeHtml(p.stock_code)), p)}</td>
           ${withManage ? `<td>
             <div class="fav-toggle">
               <button class="fav-btn" data-stock-code="${p.stock_code ?? ''}" data-favorited="false" data-shape="star"
@@ -3311,7 +3325,7 @@
                       aria-pressed="false" aria-label="자동매수 대상 추가"></button>
             </div>
           </td>` : ''}
-          <td class="${labelClass}">${msLabelCellHtml(p)} ${msGraphBtnHtml(p)}</td>
+          <td class="${labelClass}">${msLabelCellHtml(p)}</td>
           ${msPicksPriceCellsHtml(p)}
           ${msChgTodayCellHtml(p)}
           ${msChgRun3CellHtml(p)}
