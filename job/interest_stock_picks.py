@@ -569,13 +569,17 @@ def generate_picks(max_n: int = MAX_N) -> Optional[Dict]:
               len(uni), len(gated), MIN_POINTS, len(qualified), len(picks),
               snap['generated_at'], age_min, time.perf_counter() - started)
 
-    # 2026-12-03: 화면 그래프 버튼용 — 추천 + 외국인 급증(화면에 보이는 행) 종목 중 오늘 그래프가 없는 것만 만든다.
+    # 2026-12-03: 화면 그래프 버튼용 — 추천 + 외국인 급증·첫 급등(화면에 보이는 행) 종목 중 오늘 그래프가 없는 것만 만든다.
     # 정규장 마감 후 참고 표의 종목은 이 회차들의 picks라 위에 포함된다. JSON은 이미 썼으므로 생성이 늦어져도 추천은 안 막힌다.
     try:
         graph_targets = {p['stock_code']: p['stock_name'] for p in picks}
         for fs in foreign_surge:
             if fs.get('points') is not None and float(fs['points']) >= FOREIGN_SURGE_SHOW_MIN_POINTS:
                 graph_targets.setdefault(fs['stock_code'], fs['stock_name'])
+        # 2026-12-03: '조용하던 종목의 첫 급등' 표(화면에 보이는 ★2.0↑ 행)에도 그래프 버튼이 생겨 대상에 추가
+        for fj in (first_jump or []):
+            if fj.get('points') is None or float(fj['points']) >= FOREIGN_SURGE_SHOW_MIN_POINTS:
+                graph_targets.setdefault(fj['stock_code'], fj['stock_name'])
         ensure_pick_graphs(graph_targets, now.strftime('%Y%m%d'))
     except Exception as e:
         _log.error('추천종목 그래프 생성 요청 실패: %s', e)
@@ -645,7 +649,7 @@ def log_config():
               '점수(5점 만점) %g점↑ 상위 %d, 화면 확정=%s:%s 회차(이후는 정규장 마감 후 참고), 적극매수 %g점↑/매수 %g점↑, 외국인 지분율 급증=%d일 +%.1f%%p↑(최대 %d, 보유 %.0f%% 미만 회색), '
               '첫 급등=+%.0f~%.0f%%/직전%d일 8%%↑없음/60일이격 하위%.0f%%/종가위치 %.1f↑, '
               '3일간 등락률(정규장 종가 기준)=%d거래일 %.0f%%↑ 추천 제외·화면 강조, '
-              '그래프=추천+외국인급증(★%.1f↑) 종목 중 오늘 파일 없는 것만 생성(종목당 최대 %d회 시도), 조건=%s',
+              '그래프=추천+외국인급증·첫급등(★%.1f↑) 종목 중 오늘 파일 없는 것만 생성(종목당 최대 %d회 시도), 조건=%s',
               SCHEDULE_DESC, ' '.join('%sh:%sm' % (h, m) for _, h, m in SCHEDULE_CRONS),
               CHG_MIN, CHG_MAX, EXPLODE_X, UNIVERSE_MIN_CLOSE, UNIVERSE_MIN_AMT20 / 1e8,
               MIN_POINTS, MAX_N, FREEZE_HHMM[:2], FREEZE_HHMM[2:], STRONG_POINTS, BUY_POINTS,

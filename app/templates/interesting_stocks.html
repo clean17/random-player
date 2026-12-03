@@ -2964,7 +2964,7 @@
     function msFirstJumpRowHtml(r) {
         return `
         <tr>
-          <td>${msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks))}</td>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks)), r)}</td>
           <td class="right">${msScore5(r.points)}</td>
           ${msPicksPriceCellsHtml(r)}
           <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
@@ -3154,7 +3154,7 @@
         return `<button type="button" class="ms-graph-btn" data-code="${msEscAttr(r.stock_code)}" data-name="${msEscAttr(r.stock_name)}"${url ? ` data-url="${msEscAttr(url)}"` : ''} `
             + `title="그래프 보기" aria-label="그래프 보기">${MS_GRAPH_SVG}</button>`;
     }
-    // 2026-12-03 종목명 칸 + 오른쪽 끝 그래프 버튼(추천·정규장 마감 후 참고·외국인 급증 표)
+    // 2026-12-03 종목명 칸 + 오른쪽 끝 그래프 버튼(추천·정규장 마감 후 참고·외국인 급증·첫 급등·AI 추천 표)
     function msNameWithGraphBtn(nameHtml, r, url) {
         const btn = msGraphBtnHtml(r, url);
         return btn ? `<div class="ms-name-graph">${nameHtml}${btn}</div>` : nameHtml;
