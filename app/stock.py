@@ -687,15 +687,17 @@ def get_view_of_interesting_stocks():
 @login_required
 def get_scheduler_info():
     """관심종목 화면 '스케줄러' 탭(2026-11-29): 주식 관련 잡의 실행 시각·하는 일·영향 파일, pkl 구조.
-    서버 내부 경로가 들어 있어 게스트에겐 막는다. 내용은 job/scheduler_catalog.py 참고."""
+    서버 내부 경로가 들어 있어 게스트에겐 막는다. 내용은 job/scheduler_catalog.py 참고.
+    2026-12-03 '하루 흐름' 시각화 추가하며 공통 응답(app/response.py)으로 이전: data.item = 카탈로그 전체."""
+    from app.response import item, fail
     if _is_guest():
-        return {"status": "error", "message": "권한 없음"}, 403
+        return fail("권한 없음", 403)
     try:
         from job.scheduler_catalog import build_scheduler_info
-        return jsonify(build_scheduler_info())
+        return item(build_scheduler_info())
     except Exception as e:
         print(f'[scheduler/info] {e}')
-        return {"status": "error", "message": str(e)}, 500
+        return fail(str(e), 500)
 
 
 @stock.route("/update", methods=["POST"])

@@ -10,6 +10,9 @@
                  '설명 없음'으로 뜬다(누락 감지). NON_STOCK_FUNCS에 넣으면 화면에서 뺀다.
   * PKL_COLUMNS: AutoSales data/pickle/{종목}.pkl 칸 설명과 그 칸을 쓰는 잡.
   * DATA_FILES : 잡 사이에서 주고받는 다른 데이터 파일.
+  * DATA_NODES : (2026-12-03) '하루 흐름' 시각화용 — reads/writes 문장을 데이터 노드로 묶는 규칙, 최근 변경 시각을
+                 읽을 경로, 그 데이터가 최종적으로 보이는 화면(result). reads/writes에 새 파일을 쓰면 여기도 확인할 것
+                 (안 맞으면 화면에 '기타' 노드로 뜬다).
 """
 import datetime
 import os
@@ -137,7 +140,7 @@ JOB_INFO: Dict[str, Dict] = {
         what='전 종목 스냅샷으로 10개 조건 점수를 매겨 6점(★3.0)↑ 상위 8개를 고르고, 외국인·기관 수급과 뉴스를 붙인다. '
              '스냅샷이 60분보다 오래되면 만들지 않는다. 화면은 15:20 회차를 그날 확정 목록으로 보여준다. '
              '점수를 매기는 모집단(유니버스)은 아래 "추천종목 유니버스" 구역 참고. '
-             '추천·외국인 급증(★2.0↑) 종목은 오늘 그래프(실시간 탭과 같은 이미지)가 없으면 AutoSales 5-1_generate_picks_graph.py로 '
+             '추천·외국인 급증·첫 급등(★2.0↑) 종목은 오늘 그래프(실시간 탭과 같은 이미지)가 없으면 AutoSales 5-1_generate_picks_graph.py로 '
              '만든다(화면 추천 점수 칸 그래프 버튼용).',
         reads=[_SNAP, AS + r'\data\investor_flow.pkl', '키움 ka10059 (최대 10종목)', '토스 뉴스', _PKL + ' (그래프용, 읽기만)'],
         writes=[RP + r'\logs\interest_stock_picks\{YYMM}\{DD}\*.json',
@@ -363,6 +366,184 @@ DATA_FILES: List[Dict] = [
          writer='run_v8_buy, run_v8_exit, run_v8_eod', readers='run_v8_exit, 화면 내계좌'),
 ]
 
+# ── 하루 흐름 시각화(2026-12-03): JOB_INFO의 reads/writes 문장을 데이터 노드로 묶는다 ──────────────
+# 위에서부터 차례로 보고 처음 맞는 노드로 간다(소문자 부분 문자열). 어디에도 안 맞는 문장은 그 문장 자체가 노드('기타')가 된다.
+# kind: source(외부 API) / pkl / file(JSON·CSV) / db / output(차트·주문·로그) — 화면 색 구분용.
+# result: 이 데이터가 최종적으로 보이는 곳(화면). probe: 최근 변경 시각을 읽을 경로(file=파일, dir=폴더 수정시각,
+# nested=이름이 가장 큰 하위 폴더를 따라 내려가 가장 최근 파일).
+DATA_NODES: List[Dict] = [
+    dict(id='order', label='키움 주문', kind='output', pats=['키움 주문'],
+         result='체결되면 내 계좌 탭 보유·평가에 반영'),
+    dict(id='src_kiwoom', label='키움 API', kind='source', pats=['키움']),
+    dict(id='src_pykrx', label='pykrx (네이버 차트)', kind='source', pats=['pykrx']),
+    dict(id='src_toss', label='토스 API', kind='source', pats=['토스']),
+    dict(id='src_naver', label='네이버 모바일 API', kind='source', pats=['네이버 모바일']),
+    dict(id='src_yf', label='yfinance', kind='source', pats=['yfinance']),
+    dict(id='src_public', label='공공·KRX 자료', kind='source', pats=['공공데이터', '밸류업']),
+    dict(id='pkl_us', label='미장 pkl (종목별 일봉)', kind='pkl', pats=['pickle_us'],
+         path=PKL_US, probe=(PKL_US, 'dir'), result='미장 LGBM 예측 입력'),
+    dict(id='pkl_kr', label='국장 pkl (종목별 일봉)', kind='pkl', pats=[r'\pickle\{'],
+         path=_PKL, probe=(PKL_KR + r'\005930.pkl', 'file'), result='차트·추천 점수·LGBM·자동매매 계산의 원천'),
+    dict(id='base', label='기준가 kr_base_price.json', kind='file', pats=['kr_base_price'], path=_BASE, probe=(_BASE, 'file')),
+    dict(id='snap', label='전 종목 스냅샷 universe_snapshot.json', kind='file', pats=['universe_snapshot'],
+         path=_SNAP, probe=(_SNAP, 'file')),
+    dict(id='flow', label='수급 investor_flow.pkl', kind='file', pats=['investor_flow'],
+         path=AS + r'\data\investor_flow.pkl', probe=(AS + r'\data\investor_flow.pkl', 'file'),
+         result='추천종목 탭 외국인·기관 수급 칸'),
+    dict(id='regcsv', label='정규장 캐시 kr_regular_session.csv', kind='file', pats=['kr_regular_session'],
+         path=AS + r'\data\kr_regular_session.csv', probe=(AS + r'\data\kr_regular_session.csv', 'file')),
+    dict(id='v1param', label='v1 변동성 컷 v1_filter_params.json', kind='file', pats=['v1_filter_params'],
+         path=AS + r'\config\v1_filter_params.json', probe=(AS + r'\config\v1_filter_params.json', 'file')),
+    dict(id='picks_json', label='추천종목 결과 JSON', kind='file', pats=[r'logs\interest_stock_picks'],
+         path=RP + r'\logs\interest_stock_picks', probe=(RP + r'\logs\interest_stock_picks', 'nested'),
+         result='추천종목 탭(추천·마감 후 참고·첫 급등·외국인 급증) · 모의 fire 15:21 매수 대상'),
+    dict(id='v8_universe', label='v8 유니버스 v8_universe.json', kind='file', pats=['v8_universe'],
+         path=RP + r'\auto_trading\v8_universe.json', probe=(RP + r'\auto_trading\v8_universe.json', 'file')),
+    dict(id='v8_pending', label='v8 매수 대기 후보', kind='file', pats=['kiwoom_v8_pending'],
+         path=RP + r'\auto_trading\kiwoom_v8_pending_real.json',
+         probe=(RP + r'\auto_trading\kiwoom_v8_pending_real.json', 'file')),
+    dict(id='v8_pos', label='v8 보유 포지션', kind='file', pats=['kiwoom_v8_positions'],
+         path=RP + r'\auto_trading\kiwoom_v8_positions_real.json',
+         probe=(RP + r'\auto_trading\kiwoom_v8_positions_real.json', 'file'), result='내 계좌 탭 v8 청산 상태'),
+    dict(id='trail_state', label='트레일링 보유 상태', kind='file', pats=['kiwoom_trailing_state', '보유 상태 파일'],
+         path=RP + r'\auto_trading\kiwoom_trailing_state_*.json'),
+    dict(id='fire_state', label='fire 매수 상태 (모의)', kind='file', pats=['kiwoom_fire_state'],
+         path=RP + r'\auto_trading\kiwoom_fire_state_mock_*.json'),
+    dict(id='flow_exit', label='수급 매도 예약 (모의)', kind='file', pats=['kiwoom_flow_exit'],
+         path=RP + r'\auto_trading\kiwoom_flow_exit_mock_*.json'),
+    dict(id='trades', label='거래·신호 이력 (jsonl)', kind='output', pats=['trades_', 'v8_signals'],
+         path=RP + r'\logs\kiwoom_trading\*.jsonl', probe=(RP + r'\logs\kiwoom_trading', 'dir')),
+    dict(id='acct_log', label='계좌 현황 로그', kind='output', pats=[r'kiwoom_trading\*.log'],
+         path=RP + r'\logs\kiwoom_trading\*.log'),
+    dict(id='env_token', label='.env 키움 토큰', kind='file', pats=['.env']),
+    dict(id='holidays', label='휴장일 캐시', kind='file', pats=['krx_holidays'],
+         path=RP + r'\auto_trading\krx_holidays_cache.json', probe=(RP + r'\auto_trading\krx_holidays_cache.json', 'file')),
+    dict(id='db_interest', label='DB interest_stocks', kind='db',
+         pats=['db interest_stocks', 'db (api /stocks/interest', '/stocks/low/graph'],
+         result='실시간·관심종목·저점매수 탭 목록'),
+    dict(id='db_stocks', label='DB stocks (종목 목록)', kind='db', pats=['db stocks'], result='종목 검색·목록'),
+    dict(id='db_fav', label='DB favorite_stocks', kind='db', pats=['db favorite'], result='즐겨찾기 탭'),
+    dict(id='db_reserved', label='DB 자동매수 체크', kind='db', pats=['db reserved'], result='자동매수 대상 탭 · 모의 fire 매수 대상'),
+    dict(id='chart_interest', label='관심·추천 차트 F:\\interest_stocks', kind='output', pats=[r'f:\interest_stocks'],
+         path=r'F:\interest_stocks', probe=(r'F:\interest_stocks', 'nested'),
+         result='실시간·관심종목 탭 차트 · 추천종목 그래프 버튼'),
+    dict(id='chart_low', label='저점 차트 F:\\5below20', kind='output', pats=[r'f:\5below20'],
+         path=r'F:\5below20', probe=(r'F:\5below20', 'dir'), result='저점매수 탭 차트'),
+    dict(id='lgbm_us', label='미장 LGBM 차트', kind='output', pats=[r'f:\lgbm_stocks_us'],
+         path=r'F:\lgbm_stocks_us', probe=(r'F:\lgbm_stocks_us', 'dir'), result='AI 추천 종목 탭(미장)'),
+    dict(id='lgbm_kr', label='국장 LGBM 차트', kind='output', pats=[r'f:\lgbm_stocks'],
+         path=r'F:\lgbm_stocks', probe=(r'F:\lgbm_stocks', 'dir'),
+         result='AI 추천 종목 탭 · 추천종목 탭 AI 추천 종목 표'),
+    dict(id='lgbm_model', label='LGBM 모델', kind='file', pats=[r'data\models']),
+    dict(id='lgbm_predict', label='예측 기록 data\\predict', kind='file', pats=[r'data\predict']),
+]
+
+
+def _node_of(text: str) -> str:
+    t = (text or '').lower()
+    for n in DATA_NODES:
+        if any(p.lower() in t for p in n['pats']):
+            return n['id']
+    return 'x:' + (text or '').split(' — ')[0].split(' (')[0].strip()
+
+
+def _probe_mtime(probe) -> Optional[str]:
+    """최근 변경 시각 'YYYY-MM-DD HH:MM:SS'. 화면 요청마다 도니 큰 폴더를 훑지 않는다."""
+    if not probe:
+        return None
+    path, how = probe
+    try:
+        if how == 'nested':
+            cur = path
+            for _ in range(5):
+                subs = sorted(e.name for e in os.scandir(cur) if e.is_dir())
+                if not subs:
+                    break
+                cur = os.path.join(cur, subs[-1])
+            ts = max((e.stat().st_mtime for e in os.scandir(cur) if e.is_file()), default=None)
+        else:
+            ts = os.path.getmtime(path)
+        return datetime.datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S') if ts else None
+    except OSError:
+        return None
+
+
+def flow_nodes(rows: List[Dict]) -> List[Dict]:
+    """rows(잡 행)에 in_nodes/out_nodes를 붙이고, 쓰이는 노드 목록을 돌려준다."""
+    used = {}
+    by_id = {n['id']: n for n in DATA_NODES}
+    for r in rows:
+        r['in_nodes'], r['out_nodes'] = [], []
+        for key, src in (('in_nodes', r.get('reads') or []), ('out_nodes', r.get('writes') or [])):
+            for text in src:
+                nid = _node_of(text)
+                if nid not in r[key]:
+                    r[key].append(nid)
+                if nid not in used:
+                    base = by_id.get(nid)
+                    used[nid] = (dict(id=nid, label=base['label'], kind=base['kind'], path=base.get('path'),
+                                      result=base.get('result'), mtime=_probe_mtime(base.get('probe')))
+                                 if base else dict(id=nid, label=nid[2:], kind='etc'))
+    order = {n['id']: i for i, n in enumerate(DATA_NODES)}
+    return sorted(used.values(), key=lambda n: (order.get(n['id'], 999), n['label']))
+
+
+# 래퍼가 실제 실행을 막는 범위(batch_runner.run_cumtom_time_only / run_weekdays_only와 같게): (시작분, 끝분, 평일만)
+WRAPPER_GATES = {
+    'run_cumtom_time_only': (9 * 60 + 20, 20 * 60, True),
+    'run_weekdays_only': (0, 1439, True),
+}
+
+
+def gate_ranges(fires: Dict[str, List[List[int]]], gate) -> Dict[str, List[List[int]]]:
+    lo, hi, weekdays = gate
+    out = {}
+    for d, ranges in fires.items():
+        if weekdays and datetime.date.fromisoformat(d).weekday() >= 5:
+            continue
+        rr = [[max(a, lo), min(b, hi)] for a, b in ranges if b >= lo and a <= hi]
+        if rr:
+            out[d] = rr
+    return out
+
+
+def fire_ranges(trigger, tz, day0: datetime.date, ndays: int = 7) -> Dict[str, List[List[int]]]:
+    """날짜별 실행 분(0~1439)을 이어지는 구간 [시작, 끝]으로. 60초 이하 간격 잡은 하루 전체 한 구간."""
+    from apscheduler.triggers.interval import IntervalTrigger
+    out: Dict[str, List[List[int]]] = {}
+    for k in range(ndays):
+        d = day0 + datetime.timedelta(days=k)
+        start = tz.localize(datetime.datetime(d.year, d.month, d.day))
+        end = start + datetime.timedelta(days=1)
+        mins: List[int] = []
+        if isinstance(trigger, IntervalTrigger) and trigger.interval.total_seconds() <= 60:
+            sd = getattr(trigger, 'start_date', None)
+            if sd is not None and sd >= end:
+                continue
+            first = 0 if (sd is None or sd <= start) else int((sd - start).total_seconds() // 60)
+            out[d.isoformat()] = [[first, 1439]]
+            continue
+        now = start
+        for _ in range(1500):
+            try:
+                nxt = trigger.get_next_fire_time(None, now)
+            except Exception:
+                break
+            if nxt is None or nxt >= end:
+                break
+            nxt = nxt.astimezone(tz)
+            mins.append(nxt.hour * 60 + nxt.minute)
+            now = nxt.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
+        ranges: List[List[int]] = []
+        for m in mins:
+            if ranges and m - ranges[-1][1] <= 1:
+                ranges[-1][1] = m
+            else:
+                ranges.append([m, m])
+        if ranges:
+            out[d.isoformat()] = ranges
+    return out
+
 
 # ── 트리거를 사람이 읽는 문장으로 ──
 _DOW = {'mon-fri': '평일', 'sat': '토요일', 'sun': '일요일', 'mon': '월요일', 'tue': '화요일', 'wed': '수요일',
@@ -521,10 +702,15 @@ def build_scheduler_info() -> Dict:
     sch = getattr(batch_runner, 'scheduler', None)
     live = bool(sch is not None and getattr(sch, 'running', False))
     seen_funcs = set()
+    tz = pytz.timezone('Asia/Seoul')
+    now = datetime.datetime.now(tz)
+    day0 = now.date()
+    ndays = 7
     if live:
         for j in sch.get_jobs():
             fname = getattr(j.func, '__name__', str(j.func))
             note = ''
+            gate = WRAPPER_GATES.get(fname) if j.args else None
             if fname in WRAPPER_FUNCS and j.args:
                 note = WRAPPER_FUNCS[fname]
                 fname = getattr(j.args[0], '__name__', fname)
@@ -532,12 +718,12 @@ def build_scheduler_info() -> Dict:
                 continue
             seen_funcs.add(fname)
             rows.append(_job_row(j.id, fname, describe_trigger(j.trigger), j.next_run_time, '실전(run.py)', runs, note))
+            fires = fire_ranges(j.trigger, tz, day0, ndays)
+            rows[-1]['fires'] = gate_ranges(fires, gate) if gate else fires
 
     # 모의 프로세스 잡: 정적 정의로 다음 실행 시각을 계산
     from apscheduler.triggers.cron import CronTrigger
     from apscheduler.triggers.interval import IntervalTrigger
-    tz = pytz.timezone('Asia/Seoul')
-    now = datetime.datetime.now(tz)
     for m in MOCK_JOBS:
         if 'cron' in m:
             trig = CronTrigger(timezone=tz, **m['cron'])
@@ -548,6 +734,13 @@ def build_scheduler_info() -> Dict:
         except Exception:
             nxt = None
         rows.append(_job_row(m['id'], m['func'], describe_trigger(trig), nxt, '모의(run_mock.py)', runs))
+        rows[-1]['fires'] = fire_ranges(trig, tz, day0, ndays)
+
+    nodes = flow_nodes(rows)
+    wd = '월화수목금토일'
+    days = [dict(date=(day0 + datetime.timedelta(days=k)).isoformat(),
+                 label='%s (%s)' % ((day0 + datetime.timedelta(days=k)).strftime('%m/%d'), wd[(day0 + datetime.timedelta(days=k)).weekday()]),
+                 today=(k == 0)) for k in range(ndays)]
 
     missing = sorted(set(JOB_INFO) - seen_funcs - {m['func'] for m in MOCK_JOBS}) if live else []
     rows.sort(key=lambda r: (GROUP_ORDER.index(r['group']) if r['group'] in GROUP_ORDER else 99,
@@ -558,6 +751,7 @@ def build_scheduler_info() -> Dict:
         catalog_not_scheduled=[dict(func=f, title=JOB_INFO[f]['title']) for f in missing],
         pkl=pkl_overview(), data_files=DATA_FILES, universe=universe_overview(),
         scoring=scoring_overview(), lgbm=lgbm_overview(),
+        nodes=nodes, days=days, now_min=now.hour * 60 + now.minute,
     )
 
 

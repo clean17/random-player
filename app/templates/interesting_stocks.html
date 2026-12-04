@@ -88,6 +88,72 @@
         #tab-scheduler code { font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
         #tab-scheduler .sch-notes { margin: 0 0 10px; padding-left: 18px; font-size: 13px; color: #374151; line-height: 1.6; }
         #tab-scheduler .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        /* 2026-12-03: 하루 흐름 타임라인 */
+        #tab-scheduler .sch-flow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
+        #tab-scheduler .sch-days { display: flex; flex-wrap: wrap; gap: 4px; }
+        #tab-scheduler .sch-day { height: 28px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 14px; background: #fff; font-size: 12px; cursor: pointer; }
+        #tab-scheduler .sch-day.on { background: #1f2937; border-color: #1f2937; color: #fff; }
+        #tab-scheduler .sch-day.wkend { color: #b91c1c; }
+        #tab-scheduler .sch-day.on.wkend { color: #fecaca; }
+        #tab-scheduler .sch-zoom { font-size: 12px; color: #374151; display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
+        #tab-scheduler .sch-tl-wrap { overflow-x: auto; margin: 0 0 6px; }
+        #tab-scheduler .sch-tl { min-width: 760px; font-size: 12px; }
+        #tab-scheduler .sch-tl-row, #tab-scheduler .sch-tl-axis { display: grid; grid-template-columns: 230px 1fr; align-items: stretch; }
+        #tab-scheduler .sch-tl-row { cursor: pointer; border-left: 3px solid transparent; }
+        #tab-scheduler .sch-tl-row:hover { background: #f8fafc; }
+        #tab-scheduler .sch-tl-label { padding: 3px 8px 3px 4px; line-height: 1.3; overflow: hidden; }
+        #tab-scheduler .sch-tl-label .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #tab-scheduler .sch-tl-label small { display: block; color: #9ca3af; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #tab-scheduler .sch-tl-track { position: relative; min-height: 26px; border-bottom: 1px solid #f1f3f5;
+            background-image: linear-gradient(to right, #e5e7eb 1px, transparent 1px); background-size: calc(100% / var(--hours)) 100%; }
+        #tab-scheduler .sch-tl-axis .sch-tl-track { min-height: 18px; background: none; border-bottom: 1px solid #d1d5db; }
+        #tab-scheduler .sch-tl-axis .sch-tl-track span { position: absolute; bottom: 2px; transform: translateX(-50%); color: #6b7280; font-size: 11px; }
+        #tab-scheduler .sch-tl-group { font-weight: 700; font-size: 12px; padding: 8px 4px 2px; color: #374151; border-bottom: 1px solid #e5e7eb; }
+        #tab-scheduler .sch-tl-group i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+        #tab-scheduler .sch-mkt { position: absolute; top: 0; bottom: 0; background: rgba(107, 114, 128, .08); pointer-events: none; }
+        #tab-scheduler .sch-now { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid #ef4444; pointer-events: none; z-index: 2; }
+        #tab-scheduler .sch-mk { position: absolute; top: 6px; bottom: 6px; width: 3px; margin-left: -1px; border-radius: 1px; }
+        #tab-scheduler .sch-mk.rng { margin-left: 0; opacity: .55; min-width: 3px; }
+        #tab-scheduler .sch-tl-row.is-sel { background: #eef2ff; border-left-color: #4f46e5; }
+        #tab-scheduler .sch-tl-row.is-sel .t { font-weight: 700; }
+        #tab-scheduler .sch-tl-row.is-up { background: #fff7ed; border-left-color: #f59e0b; }
+        #tab-scheduler .sch-tl-row.is-down { background: #eff6ff; border-left-color: #3b82f6; }
+        #tab-scheduler .sch-tl-row.is-dim { opacity: .3; }
+        #tab-scheduler .sch-key { display: inline-block; padding: 0 6px; border-radius: 3px; border-left: 3px solid; }
+        #tab-scheduler .sch-key.up { background: #fff7ed; border-color: #f59e0b; }
+        #tab-scheduler .sch-key.down { background: #eff6ff; border-color: #3b82f6; }
+        #tab-scheduler .sch-off { font-size: 12px; margin: 2px 0 10px; }
+        /* 공통 button 스타일(글자색·여백·가운데 정렬)을 이 탭 버튼들에서 되돌린다 */
+        #tab-scheduler .sch-off button, #tab-scheduler .sch-link { border: 0; background: none; padding: 0; margin: 0; width: auto; height: auto;
+            min-width: 0; line-height: inherit; text-align: left; display: inline; color: #2563eb; cursor: pointer; font-size: inherit; box-shadow: none; }
+        #tab-scheduler .sch-day, #tab-scheduler .sch-chip { color: #1f2937; margin: 0; width: auto; min-width: 0; box-shadow: none; line-height: 1.4; }
+        #tab-scheduler .sch-fd-item .sub > div { margin: 2px 0; }
+        #tab-scheduler .sch-day:hover, #tab-scheduler .sch-chip:hover { background: #f3f4f6; }
+        #tab-scheduler .sch-day.on:hover { background: #1f2937; }
+        #tab-scheduler .sch-link:hover, #tab-scheduler .sch-off button:hover { background: none; text-decoration: underline; }
+        #tab-scheduler .sch-kind { display: inline-block; padding: 0 5px; border-radius: 3px; color: #fff; font-size: 10px; line-height: 16px; margin-right: 4px; vertical-align: 1px; }
+        #tab-scheduler .sch-tl-h4 { font-size: 14px; font-weight: 700; margin: 14px 0 4px; }
+        #tab-scheduler .sch-fd { border: 1px solid #e5e7eb; border-radius: 8px; background: #fcfcfd; padding: 10px 12px; margin: 4px 0 12px; }
+        #tab-scheduler .sch-fd-head { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 8px; }
+        #tab-scheduler .sch-fd-head .sch-link { margin-left: auto; font-size: 12px; }
+        #tab-scheduler .sch-fd-grid { display: grid; grid-template-columns: 1fr 18px 1.15fr 18px 1fr 18px 1fr; gap: 6px; align-items: start; }
+        #tab-scheduler .sch-fd-arrow { align-self: center; text-align: center; color: #9ca3af; font-size: 16px; }
+        #tab-scheduler .sch-fd-col h5 { font-size: 12px; color: #6b7280; margin: 0 0 6px; font-weight: 700; }
+        #tab-scheduler .sch-fd-col.mid { background: #eef2ff; border-radius: 6px; padding: 8px; }
+        #tab-scheduler .sch-fd-col.mid .what { font-size: 12px; color: #374151; margin-top: 4px; line-height: 1.5; }
+        #tab-scheduler .sch-fd-item { margin: 0 0 8px; font-size: 12px; line-height: 1.45; }
+        #tab-scheduler .sch-fd-item .sub { color: #6b7280; font-size: 11px; }
+        #tab-scheduler .sch-fd-item .sub button { font-size: 11px; }
+        #tab-scheduler .sch-chip { border: 1px solid #d1d5db; border-radius: 6px; background: #fff; padding: 2px 6px; font-size: 12px; cursor: pointer; text-align: left; }
+        #tab-scheduler .sch-chip:hover { border-color: #6366f1; }
+        #tab-scheduler .sch-fd-res { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.5; }
+        #tab-scheduler .sch-fd-res li + li { margin-top: 4px; }
+        @media (max-width: 760px) {
+            #tab-scheduler .sch-fd-grid { grid-template-columns: 1fr; }
+            #tab-scheduler .sch-fd-arrow { transform: rotate(90deg); }
+            #tab-scheduler .sch-tl { min-width: 640px; }
+            #tab-scheduler .sch-tl-row, #tab-scheduler .sch-tl-axis { grid-template-columns: 150px 1fr; }
+        }
         @media (max-width: 640px) {
             #tab-scheduler .sch-detail dl { grid-template-columns: 1fr; }
             #tab-scheduler .sch-col-next, #tab-scheduler .sch-col-proc { display: none; }
@@ -1065,6 +1131,26 @@
             <button type="button" class="btn btn-secondary" id="sch-reload"
                     style="height:32px; padding:0 12px; margin:0; font-size:13px;">새로고침</button>
         </div>
+
+        <!-- 2026-12-03: 하루 흐름 — 시간대별 작업 실행, 데이터(pkl·파일·DB)가 바뀌는 시각, 선택한 작업/데이터의
+             입력 → 작업 → 출력 → 화면 결과. 실행 시각은 살아 있는 스케줄러 트리거로 계산(job/scheduler_catalog.py fire_ranges),
+             데이터 노드 묶음·결과 화면은 DATA_NODES. -->
+        <div id="sch-flow">
+            <h3 class="mystocks-subtitle" style="margin-top:4px">하루 흐름</h3>
+            <p class="sch-muted" style="margin:0 0 8px; font-size:12px;">작업 줄이나 데이터 줄을 누르면 앞뒤 흐름(읽는 것 → 작업 → 바뀌는 데이터 → 화면 결과)이 아래에 열리고,
+                관련 작업이 <span class="sch-key up">앞 단계</span> <span class="sch-key down">다음 단계</span>로 표시됩니다. 회색 띠는 정규장(09:00~15:30).</p>
+            <div class="sch-flow-bar">
+                <div class="sch-days" id="sch-days"></div>
+                <label class="sch-zoom"><input type="checkbox" id="sch-zoom"> 06~22시만 크게</label>
+            </div>
+            <div class="sch-tl-wrap"><div class="sch-tl" id="sch-tl-jobs"></div></div>
+            <p class="sch-muted sch-off" id="sch-tl-off"></p>
+            <div class="sch-fd" id="sch-flow-detail" style="display:none"></div>
+            <h4 class="sch-tl-h4">데이터별 변경 시각 <small class="sch-muted">(그 데이터를 쓰는 작업의 실행 시각 · 오른쪽은 최근 실제 변경 시각)</small></h4>
+            <div class="sch-tl-wrap"><div class="sch-tl" id="sch-tl-data"></div></div>
+        </div>
+
+        <h3 class="mystocks-subtitle">작업 목록</h3>
         <div id="sch-jobs"></div>
 
         <h3 class="mystocks-subtitle">추천종목 유니버스 <small class="sch-muted" style="font-weight:400" id="sch-uni-src"></small></h3>
@@ -4572,8 +4658,13 @@
         try {
             const res = await fetch('/stocks/scheduler/info', { credentials: 'same-origin' });
             const body = await res.json();
-            if (!res.ok) throw new Error(body.message || res.status);
-            schData = body;
+            // 2026-12-03 공통 응답(app/response.py)으로 이전: data.item = 카탈로그
+            // 서버 재시작 전(예전 형태: 카탈로그가 본문 그대로)에도 열리게 둘 다 받는다
+            if (!res.ok || body.success === false) throw new Error((body.error && body.error.message) || body.message || res.status);
+            schData = (body.data && body.data.item) || body;
+            if (!schFlowDay || !(schData.days || []).some(x => x.date === schFlowDay)) {
+                schFlowDay = (schData.days && schData.days[0]) ? schData.days[0].date : null;
+            }
             renderSchedulerTab();
         } catch (e) {
             document.getElementById('sch-meta').innerHTML = `<span class="warn">불러오기 실패: ${schEsc(e.message || e)}</span>`;
@@ -4581,6 +4672,285 @@
             schLoading = false;
         }
     }
+
+    // ── 하루 흐름 (2026-12-03) ── 서버가 준 날짜별 실행 구간(fires: {날짜: [[시작분, 끝분], ...]})과
+    // 데이터 노드(in_nodes/out_nodes, nodes)로 타임라인 두 개(작업 / 데이터 변경)와 선택 상세(입력 → 작업 → 출력 → 결과)를 그린다.
+    let schFlowDay = null;       // 'YYYY-MM-DD'
+    let schFlowZoom = false;     // true면 06~22시만
+    let schSel = null;           // {type:'job', key} | {type:'node', id}
+    const SCH_GROUP_COLOR = { '데이터 수집': '#2563eb', '관심·추천': '#16a34a', '자동매매': '#dc2626',
+        '예측(LGBM)': '#9333ea', '종목·기준 정보': '#64748b', '미장': '#0891b2', '설명 없음': '#9ca3af' };
+    const SCH_KIND = { pkl: ['pkl', '#2563eb'], file: ['파일', '#d97706'], db: ['DB', '#16a34a'],
+        output: ['결과물', '#9333ea'], source: ['외부', '#64748b'], etc: ['기타', '#9ca3af'] };
+    const schHm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+    function schMergeRanges(list) {
+        list.sort((a, b) => a[0] - b[0]);
+        const out = [];
+        for (const [a, b] of list) {
+            const last = out[out.length - 1];
+            if (last && a - last[1] <= 1) last[1] = Math.max(last[1], b);
+            else out.push([a, b]);
+        }
+        return out;
+    }
+
+    // 같은 함수·프로세스의 여러 잡(예: 추천종목 09:20/10~19시/20:15)을 한 줄로 — 실행 구간은 합친다
+    function schFlowJobs(jobs) {
+        const map = new Map();
+        for (const j of jobs) {
+            const key = j.func + '|' + j.process;
+            let g = map.get(key);
+            if (!g) {
+                g = Object.assign({}, j, { key, whens: [], fires: {},
+                    in_nodes: [...(j.in_nodes || [])], out_nodes: [...(j.out_nodes || [])] });
+                map.set(key, g);
+            }
+            const w = j.note ? `${j.when} (${j.note})` : j.when;
+            if (!g.whens.includes(w)) g.whens.push(w);
+            for (const [day, rr] of Object.entries(j.fires || {})) {
+                g.fires[day] = (g.fires[day] || []).concat(rr.map(r => [r[0], r[1]]));
+            }
+        }
+        for (const g of map.values()) for (const day of Object.keys(g.fires)) g.fires[day] = schMergeRanges(g.fires[day]);
+        return [...map.values()];
+    }
+
+    function schFireText(rr) {
+        if (!rr || !rr.length) return '이 날 실행 없음';
+        const spans = rr.filter(r => r[1] > r[0]);
+        const first = schHm(rr[0][0]), last = schHm(rr[rr.length - 1][1]);
+        if (spans.length) return `${first}~${last} 계속 (1분 이하 간격)`;
+        if (rr.length <= 6) return rr.map(r => schHm(r[0])).join(', ');
+        return `${first}~${last} · ${rr.length}회`;
+    }
+
+    function schMarksHtml(rr, color, win) {
+        const [lo, hi] = win, span = hi - lo;
+        return (rr || []).filter(r => r[1] >= lo && r[0] < hi).map(([a, b]) => {
+            const a2 = Math.max(a, lo), b2 = Math.min(b + 1, hi);
+            const left = ((a2 - lo) / span * 100).toFixed(3);
+            const tip = a === b ? schHm(a) : `${schHm(a)}~${schHm(b)}`;
+            return b > a
+                ? `<i class="sch-mk rng" style="left:${left}%;width:${((b2 - a2) / span * 100).toFixed(3)}%;background:${color}" title="${tip}"></i>`
+                : `<i class="sch-mk" style="left:${left}%;background:${color}" title="${tip}"></i>`;
+        }).join('');
+    }
+
+    function schTrackHtml(inner, win, nowMin) {
+        const [lo, hi] = win, span = hi - lo;
+        const pct = m => ((Math.min(Math.max(m, lo), hi) - lo) / span * 100).toFixed(3);
+        const mkt = `<span class="sch-mkt" style="left:${pct(540)}%;width:${(pct(930) - pct(540)).toFixed(3)}%"></span>`;
+        const now = (nowMin != null && nowMin >= lo && nowMin < hi) ? `<span class="sch-now" style="left:${pct(nowMin)}%" title="지금 ${schHm(nowMin)}"></span>` : '';
+        return `<div class="sch-tl-track" style="--hours:${span / 60}">${mkt}${inner}${now}</div>`;
+    }
+
+    function schAxisHtml(win) {
+        const [lo, hi] = win, step = (hi - lo) > 960 ? 120 : 60;
+        let s = '';
+        for (let m = lo; m <= hi; m += step) {
+            s += `<span style="left:${((m - lo) / (hi - lo) * 100).toFixed(3)}%">${String(m / 60).padStart(2, '0')}</span>`;
+        }
+        return `<div class="sch-tl-axis"><div class="sch-tl-label"></div><div class="sch-tl-track" style="--hours:${(hi - lo) / 60}">${s}</div></div>`;
+    }
+
+    // 선택한 작업/데이터와 관련된 작업·데이터: sel / up(앞 단계·쓰는 작업·입력) / down(다음 단계·읽는 작업·출력)
+    function schRelated(jobs) {
+        if (!schSel) return null;
+        const rel = { jobs: new Map(), nodes: new Map() };
+        if (schSel.type === 'job') {
+            const g = jobs.find(x => x.key === schSel.key);
+            if (!g) return null;
+            rel.jobs.set(g.key, 'sel');
+            g.in_nodes.forEach(n => rel.nodes.set(n, 'up'));
+            g.out_nodes.forEach(n => rel.nodes.set(n, rel.nodes.has(n) ? 'sel' : 'down'));
+            for (const x of jobs) {
+                if (x.key === g.key) continue;
+                if (x.out_nodes.some(n => g.in_nodes.includes(n))) rel.jobs.set(x.key, 'up');
+                else if (x.in_nodes.some(n => g.out_nodes.includes(n))) rel.jobs.set(x.key, 'down');
+            }
+        } else {
+            rel.nodes.set(schSel.id, 'sel');
+            for (const x of jobs) {
+                if (x.out_nodes.includes(schSel.id)) rel.jobs.set(x.key, 'up');
+                else if (x.in_nodes.includes(schSel.id)) rel.jobs.set(x.key, 'down');
+            }
+        }
+        return rel;
+    }
+
+    const schKindBadge = n => {
+        const k = SCH_KIND[n.kind] || SCH_KIND.etc;
+        return `<span class="sch-kind" style="background:${k[1]}">${k[0]}</span>`;
+    };
+    const schJobLink = (g, day) => `<button type="button" class="sch-link" data-job="${schEsc(g.key)}">${schEsc(g.title)}</button>`
+        + (g.process.startsWith('모의') ? ' (모의)' : '') + ` <span>${schEsc(schFireText(g.fires[day]))}</span>`;
+    const schNodeChip = n => `<button type="button" class="sch-chip" data-node="${schEsc(n.id)}">${schKindBadge(n)}${schEsc(n.label)}</button>`;
+
+    // 결과: 직접 쓰는 데이터의 화면 + 그 데이터를 읽는 다음 작업이 만드는 데이터의 화면(한 단계 더)
+    function schResultsHtml(outIds, jobs, nodeOf, selfKey) {
+        const items = [], seen = new Set();
+        for (const id of outIds) {
+            const n = nodeOf[id];
+            if (n && n.result && !seen.has(id)) { seen.add(id); items.push(`<li><b>${schEsc(n.label)}</b> → ${schEsc(n.result)}</li>`); }
+        }
+        for (const id of outIds) {
+            if (id === 'pkl_kr') continue;   // pkl은 거의 모든 작업이 읽어 '다음 단계'가 전부가 된다 — 직접 결과만 표시
+            for (const x of jobs) {
+                if (x.key === selfKey || !x.in_nodes.includes(id)) continue;
+                for (const o of x.out_nodes) {
+                    const n = nodeOf[o];
+                    if (!n || !n.result || seen.has(o)) continue;
+                    seen.add(o);
+                    items.push(`<li>${schEsc(x.title)} 거쳐 <b>${schEsc(n.label)}</b> → ${schEsc(n.result)}</li>`);
+                }
+            }
+        }
+        return items.length ? `<ul class="sch-fd-res">${items.slice(0, 10).join('')}</ul>` : '<span class="sch-muted">화면에 직접 보이는 결과 없음</span>';
+    }
+
+    function schFlowDetailHtml(jobs, nodeOf, day) {
+        if (!schSel) return '';
+        const close = '<button type="button" class="sch-link" data-sel-clear="1">선택 해제</button>';
+        const arrow = '<div class="sch-fd-arrow">→</div>';
+        const writersOf = id => jobs.filter(x => x.out_nodes.includes(id));
+        const readersOf = id => jobs.filter(x => x.in_nodes.includes(id));
+        const listJobs = (arr, max) => arr.slice(0, max).map(x => `<div>${schJobLink(x, day)}</div>`).join('')
+            + (arr.length > max ? `<div>외 ${arr.length - max}개</div>` : '');
+        const mt = n => n.mtime ? ` · 최근 변경 ${schEsc(schShort(n.mtime))}` : '';
+        if (schSel.type === 'job') {
+            const g = jobs.find(x => x.key === schSel.key);
+            if (!g) return '';
+            const ins = g.in_nodes.map(id => nodeOf[id]).filter(Boolean);
+            const outs = g.out_nodes.map(id => nodeOf[id]).filter(Boolean);
+            const inHtml = ins.map(n => {
+                const w = writersOf(n.id).filter(x => x.key !== g.key);
+                return `<div class="sch-fd-item">${schNodeChip(n)}<div class="sub">${n.kind === 'source' ? '외부에서 받아옴' : (w.length ? '만드는 작업:' : '만드는 작업 없음(수동·외부)')}${mt(n)}</div>`
+                    + (w.length ? `<div class="sub">${listJobs(w, 3)}</div>` : '') + '</div>';
+            }).join('') || '<span class="sch-muted">없음</span>';
+            const outHtml = outs.map(n => {
+                const r = readersOf(n.id).filter(x => x.key !== g.key);
+                return `<div class="sch-fd-item">${schNodeChip(n)}<div class="sub">${r.length ? `읽는 작업 ${r.length}개` : '읽는 작업 없음'}${mt(n)}</div>`
+                    + (r.length ? `<div class="sub">${listJobs(r, 3)}</div>` : '') + '</div>';
+            }).join('') || '<span class="sch-muted">없음</span>';
+            return `<div class="sch-fd-head"><b>${schEsc(g.title)}</b> <span class="sch-proc ${g.process.startsWith('모의') ? 'mock' : ''}">${schEsc(g.process)}</span>${close}</div>`
+                + '<div class="sch-fd-grid">'
+                + `<div class="sch-fd-col"><h5>읽는 것</h5>${inHtml}</div>${arrow}`
+                + `<div class="sch-fd-col mid"><h5>작업</h5><div><b>${schEsc(g.title)}</b></div>`
+                + `<div class="sch-fd-item"><div class="sub">${g.whens.map(schEsc).join('<br>')}</div>`
+                + `<div class="sub">이 날: ${schEsc(schFireText(g.fires[day]))}</div></div>`
+                + (g.what ? `<div class="what">${schEsc(g.what)}</div>` : '')
+                + (g.pkl_cols ? `<div class="what"><b>바뀌는 pkl 칸:</b> ${schEsc(g.pkl_cols)}</div>` : '')
+                + `</div>${arrow}`
+                + `<div class="sch-fd-col"><h5>쓰는 것 (바뀌는 데이터)</h5>${outHtml}</div>${arrow}`
+                + `<div class="sch-fd-col"><h5>결과 (화면)</h5>${schResultsHtml(g.out_nodes, jobs, nodeOf, g.key)}</div>`
+                + '</div>';
+        }
+        const n = nodeOf[schSel.id];
+        if (!n) return '';
+        const w = writersOf(n.id), r = readersOf(n.id);
+        const pklCols = w.filter(x => x.pkl_cols).map(x => `<div class="sub"><b>${schEsc(x.title)}</b>: ${schEsc(x.pkl_cols)}</div>`).join('');
+        return `<div class="sch-fd-head">${schKindBadge(n)}<b>${schEsc(n.label)}</b>${close}</div>`
+            + '<div class="sch-fd-grid">'
+            + `<div class="sch-fd-col"><h5>쓰는 작업 (이 날 실행 시각)</h5>${w.length ? `<div class="sch-fd-item">${listJobs(w, 12)}</div>` : '<span class="sch-muted">없음 (외부·수동)</span>'}</div>${arrow}`
+            + `<div class="sch-fd-col mid"><h5>데이터</h5>${n.path ? `<div><code>${schEsc(n.path)}</code></div>` : ''}`
+            + `<div class="sch-fd-item"><div class="sub">${n.mtime ? '최근 실제 변경 ' + schEsc(n.mtime) : '변경 시각 확인 안 함'}</div>${pklCols}</div></div>${arrow}`
+            + `<div class="sch-fd-col"><h5>읽는 작업</h5>${r.length ? `<div class="sch-fd-item">${listJobs(r, 12)}</div>` : '<span class="sch-muted">없음</span>'}</div>${arrow}`
+            + `<div class="sch-fd-col"><h5>결과 (화면)</h5>${schResultsHtml([n.id], jobs, nodeOf, null)}</div>`
+            + '</div>';
+    }
+
+    function renderSchFlow() {
+        const d = schData;
+        if (!d) return;
+        if (!d.days) {
+            document.getElementById('sch-tl-jobs').innerHTML = '<p class="sch-muted">서버를 재시작하면 하루 흐름이 표시됩니다 (실행 시각 계산이 새 서버 코드에 있음).</p>';
+            return;
+        }
+        const q = (document.getElementById('sch-search').value || '').trim().toLowerCase();
+        const day = schFlowDay || d.days[0].date;
+        const dayInfo = d.days.find(x => x.date === day) || d.days[0];
+        const win = schFlowZoom ? [360, 1320] : [0, 1440];
+        const nowMin = dayInfo.today ? d.now_min : null;
+        const jobs = schFlowJobs(d.jobs);
+        const nodeOf = {};
+        (d.nodes || []).forEach(n => { nodeOf[n.id] = n; });
+        const rel = schRelated(jobs);
+        if (schSel && !rel) schSel = null;
+        const st = (map, k) => rel ? ` is-${map.get(k) || 'dim'}` : '';
+
+        document.getElementById('sch-days').innerHTML = d.days.map(x => {
+            const wk = /\((토|일)\)/.test(x.label);
+            return `<button type="button" class="sch-day${x.date === day ? ' on' : ''}${wk ? ' wkend' : ''}" data-day="${x.date}">${x.today ? '오늘 ' : ''}${schEsc(x.label)}</button>`;
+        }).join('');
+        document.getElementById('sch-zoom').checked = schFlowZoom;
+
+        const match = g => !q || [g.title, g.func, g.script, g.what, g.pkl_cols, ...(g.whens || []),
+            ...(g.reads || []), ...(g.writes || [])].join(' ').toLowerCase().includes(q);
+        const shown = jobs.filter(match);
+        const html = [schAxisHtml(win)];
+        const off = [];
+        const groups = (d.groups || []).concat(['설명 없음']).filter((x, i, a) => a.indexOf(x) === i);
+        for (const grp of groups) {
+            const rows = shown.filter(g => g.group === grp);
+            const on = rows.filter(g => (g.fires[day] || []).length)
+                .sort((a, b) => a.fires[day][0][0] - b.fires[day][0][0] || a.title.localeCompare(b.title, 'ko'));
+            rows.filter(g => !(g.fires[day] || []).length).forEach(g => off.push(g));
+            if (!on.length) continue;
+            const color = SCH_GROUP_COLOR[grp] || '#9ca3af';
+            html.push(`<div class="sch-tl-group"><i style="background:${color}"></i>${schEsc(grp)}</div>`);
+            for (const g of on) {
+                html.push(`<div class="sch-tl-row${st(rel ? rel.jobs : null, g.key)}" data-job="${schEsc(g.key)}" title="${schEsc(g.title + ' — ' + schFireText(g.fires[day]))}">`
+                    + `<div class="sch-tl-label"><span class="t">${schEsc(g.title)}</span><small>${g.process.startsWith('모의') ? '모의 · ' : ''}${schEsc(schFireText(g.fires[day]))}</small></div>`
+                    + schTrackHtml(schMarksHtml(g.fires[day], color, win), win, nowMin) + '</div>');
+            }
+        }
+        document.getElementById('sch-tl-jobs').innerHTML = html.join('');
+        document.getElementById('sch-tl-off').innerHTML = off.length
+            ? `${schEsc(dayInfo.label)}에 실행 안 하는 작업: ` + off.map(g => `<button type="button" data-job="${schEsc(g.key)}">${schEsc(g.title)}</button>`).join(', ')
+            : '';
+
+        // 데이터 줄: 외부 소스는 빼고, 그 데이터를 쓰는 작업들의 실행 시각을 합쳐 찍는다
+        const dhtml = [schAxisHtml(win)];
+        for (const n of (d.nodes || [])) {
+            if (n.kind === 'source') continue;
+            const writers = jobs.filter(x => x.out_nodes.includes(n.id));
+            if (q && ![n.label, n.path, n.result, ...writers.map(x => x.title)].join(' ').toLowerCase().includes(q)) continue;
+            const rr = schMergeRanges(writers.flatMap(x => (x.fires[day] || []).map(r => [r[0], r[1]])));
+            const color = (SCH_KIND[n.kind] || SCH_KIND.etc)[1];
+            const sub = [n.mtime ? '최근 ' + schShort(n.mtime) : '', n.result ? '→ ' + n.result : ''].filter(Boolean).join(' · ');
+            dhtml.push(`<div class="sch-tl-row${st(rel ? rel.nodes : null, n.id)}" data-node="${schEsc(n.id)}" title="${schEsc(n.label + (n.result ? ' → ' + n.result : ''))}">`
+                + `<div class="sch-tl-label"><span class="t">${schKindBadge(n)}${schEsc(n.label)}</span><small>${schEsc(sub || (rr.length ? '' : '이 날 변경 없음'))}</small></div>`
+                + schTrackHtml(schMarksHtml(rr, color, win), win, nowMin) + '</div>');
+        }
+        document.getElementById('sch-tl-data').innerHTML = dhtml.join('');
+
+        const det = document.getElementById('sch-flow-detail');
+        const dh = schFlowDetailHtml(jobs, nodeOf, day);
+        det.innerHTML = dh;
+        det.style.display = dh ? '' : 'none';
+    }
+
+    document.getElementById('sch-flow')?.addEventListener('click', e => {
+        const t = e.target;
+        const dayBtn = t.closest('[data-day]');
+        if (dayBtn) { schFlowDay = dayBtn.dataset.day; renderSchFlow(); return; }
+        if (t.closest('[data-sel-clear]')) { schSel = null; renderSchFlow(); return; }
+        const j = t.closest('[data-job]');
+        if (j) {
+            schSel = (schSel && schSel.type === 'job' && schSel.key === j.dataset.job) ? null : { type: 'job', key: j.dataset.job };
+            renderSchFlow();
+            if (schSel && !j.closest('.sch-tl-row')) document.getElementById('sch-flow-detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            return;
+        }
+        const n = t.closest('[data-node]');
+        if (n) {
+            schSel = (schSel && schSel.type === 'node' && schSel.id === n.dataset.node) ? null : { type: 'node', id: n.dataset.node };
+            renderSchFlow();
+            if (schSel) document.getElementById('sch-flow-detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+    });
+    document.getElementById('sch-zoom')?.addEventListener('change', e => { schFlowZoom = e.target.checked; renderSchFlow(); });
 
     function schGroupJobs(jobs) {
         const map = new Map();
@@ -4633,6 +5003,8 @@
 
         const titleOf = {};
         d.jobs.forEach(j => { titleOf[j.func] = j.title; });
+
+        renderSchFlow();
 
         let groups = schGroupJobs(d.jobs);
         if (q) {
