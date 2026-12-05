@@ -455,10 +455,13 @@ def api_candidates():
     else:
         order_name = 'desc' if req_order == 'desc' else 'asc'
         order = np.argsort(st['final'] if order_name == 'desc' else -st['final'], kind='stable')
+    liked = set(_load_likes())                   # 2026-12-05 사용자: 좋아요한 이미지는 후보에 안 나온다(재평가 회차 중에도)
     out, remaining = [], 0
     for i in order:
         nm = st['names'][i]
         if nm.lower().endswith('.gif'):          # 2026-11-02 사용자: 후보에서 gif 제외
+            continue
+        if nm in liked:
             continue
         lb = labels.get(nm, {})
         if since:
