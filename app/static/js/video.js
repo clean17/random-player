@@ -381,7 +381,8 @@ function getVideo(direction) {
     if (fetchVideoArr.length === 0) {
         if (isFetchingVideoList) return; // 이전 목록 요청이 아직 안 끝났으면 PageDown 연타로 중복 요청을 쏘지 않는다
         isFetchingVideoList = true;
-        const likedParam = likeFilterMode === 'liked' ? 'true' : 'false';
+        // 검색 중에는 즐겨찾기 여부를 무시하고(liked 파라미터 생략 = 전체) like 폴더 포함 전부 대상으로 한다
+        const likedParam = searchQuery ? undefined : (likeFilterMode === 'liked' ? 'true' : 'false');
         axios.get('/video/videos', {params: {dir: dir, liked: likedParam, q: searchQuery || undefined}})
             .then(response => {
                 let videos = response.data;
@@ -396,7 +397,7 @@ function getVideo(direction) {
                     totalVideoCount = 0;
                     updateVideoCountDisplay();
                     const what = likeFilterMode === 'liked' ? '하트한 영상' : '안누른 영상';
-                    alert(searchQuery ? `'${searchQuery}'이(가) 들어간 ${what}이 없습니다` : `${what}이 없습니다`);
+                    alert(searchQuery ? `'${searchQuery}'이(가) 들어간 영상이 없습니다` : `${what}이 없습니다`);
                 }
             })
             .finally(() => { isFetchingVideoList = false; });
