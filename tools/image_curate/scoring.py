@@ -30,6 +30,11 @@ MODEL_MIN_REMOVE = 10
 MODEL_MIN_KEEP = 5
 # 직접 '유지'로 판정한 이미지는 판정 없는 refine 이미지보다 강한 유지 신호로 본다
 KEEP_WEIGHT = 3.0
+# 좋아요(화면 ♥, likes.json)를 누른 이미지는 직접 '유지' 판정보다도 강한 긍정 신호로 본다(2026-12-05 사용자 제안).
+# 후보 화면은 기본값이 전부 유지라 '유지' 판정은 안 눌렀을 뿐인 경우가 많지만, 좋아요는 사용자가 일부러 고른 것이라서다.
+# 6.0 은 근거 있는 값이 아니라 KEEP_WEIGHT 의 2배로 잡은 시작값 — 좋아요가 쌓이면 시간순 검증(eval_features.py)으로 다시 정할 것.
+# 제거 판정과는 무관(좋아요 이미지가 나중에 제거로 판정돼 보관함으로 가면 학습 풀에서 제거 쪽으로만 쓰인다).
+LIKE_WEIGHT = 6.0
 
 
 def normalize(emb: np.ndarray) -> np.ndarray:
@@ -113,7 +118,7 @@ def knn_sim_to(Q: np.ndarray, R: np.ndarray, k: int = KNN_K, exclude_self: bool 
     return out
 
 
-def train_model(E_pool: np.ndarray, y_remove: np.ndarray, keep_mask: np.ndarray):
+def train_model(E_pool: np.ndarray, y_remove: np.ndarray, keep_mask: np.ndarray, like_mask: Optional[np.ndarray] = None):
     """E_pool: refine 현재 이미지 + 판정된 이미지(보관함 포함)의 임베딩.
     y_remove: 1 = 사용자가 제거로 판정. 0 = 그 외(직접 '유지' 판정 + 판정 없는 refine 이미지).
     판정 없는 refine 이미지는 '대체로 좋다'는 약한 신호(PU 학습) — 이미 사용자가 골라 넣은 폴더라서."""
@@ -121,6 +126,8 @@ def train_model(E_pool: np.ndarray, y_remove: np.ndarray, keep_mask: np.ndarray)
         return None
     from sklearn.linear_model import LogisticRegression
     w = np.where(keep_mask, KEEP_WEIGHT, 1.0)
+    if like_mask is not None:
+        w = np.where(like_mask & (y_remove == 0), LIKE_WEIGHT, w)   # 제거 판정(y=1)은 그대로, 좋아요는 유지 쪽 가중만 올린다
     clf = LogisticRegression(C=1.0, class_weight='balanced', max_iter=2000)
     clf.fit(E_pool, y_remove, sample_weight=w)
     return clf

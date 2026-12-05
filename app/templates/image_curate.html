@@ -39,9 +39,18 @@ header a{color:var(--mut);text-decoration:none;margin-right:12px}
   padding:0;margin:0;display:flex;align-items:center;justify-content:center;-webkit-appearance:none;appearance:none}
 .c .zoom svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 /* 유사 이미지 찾기(후보 탭) — 확대 버튼 바로 아래 */
-.c .simbtn{position:absolute;top:56px;right:8px;width:40px;height:40px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:22px;cursor:pointer;
+.c .simbtn{position:absolute;top:104px;right:8px;width:40px;height:40px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:22px;cursor:pointer;
   padding:0;margin:0;display:flex;align-items:center;justify-content:center;line-height:1;-webkit-appearance:none;appearance:none}
 .c .simbtn:disabled{opacity:.5;cursor:progress}
+/* 좋아요(2026-12-05) — 카드 우상단 세로 1열, 누르면 빨강 채움 */
+.c .likebtn,#crop-modal .crop-like{border:0;background:#000a;color:#fff;cursor:pointer;padding:0;margin:0;display:flex;align-items:center;justify-content:center;line-height:1;
+  -webkit-appearance:none;appearance:none;border-radius:50%;-webkit-tap-highlight-color:transparent}
+/* 하트는 글자 대신 SVG — 꺼짐(윤곽)·켜짐(채움)이 같은 크기. 카드 우상단은 세로 1열: 확대(8) → 좋아요(56) → 유사(104) */
+.c .likebtn svg,#crop-modal .crop-like svg{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;pointer-events:none}
+.c .likebtn.on svg,#crop-modal .crop-like.on svg{fill:currentColor}
+.c .likebtn{position:absolute;top:56px;right:8px;width:40px;height:40px}
+.c .likebtn svg{width:22px;height:22px}
+.c .likebtn.on,#crop-modal .crop-like.on{color:#ff4d6d}
 .group.sim{outline:1px solid var(--acc)}
 .group.sim h4{color:var(--fg)}
 .c.rm{outline-color:var(--rm)} .c.rm .badge{background:var(--rm)} .c.rm img{opacity:.55}
@@ -104,6 +113,10 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 /* 크기는 메인 화면 카드 배지(.c .badge)와 같게 — padding 3px 12px · 15px(2026-12-01 사용자 요청) */
 #crop-modal .crop-ai-badge{position:fixed;top:16px;left:16px;z-index:5;display:none;padding:3px 12px;border-radius:999px;background:#7a4dff;color:#fff;font-size:15px;font-weight:600;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 #crop-modal .crop-ai-badge.on{display:block}
+/* 자르기 화면 좋아요 — 우상단, 닫기(X) 왼쪽 (L 키) */
+#crop-modal .crop-like{position:fixed;top:76px;right:20px;z-index:5;width:44px;height:44px;opacity:.85}
+#crop-modal .crop-like svg{width:26px;height:26px}
+#crop-modal .crop-like:hover{opacity:1;background:#000d}
 /* 유지/제외 전환 버튼 — 현재 판정을 카드 배지와 같은 색으로(유지=초록, 제외=빨강, 2026-12-01) */
 #crop-modal .crop-bar button.crop-mark-btn.keep{background:var(--keep);border-color:var(--keep)}
 #crop-modal .crop-bar button.crop-mark-btn.rm{background:var(--rm);border-color:var(--rm)}
@@ -144,6 +157,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
 #crop-modal .crop-nav{display:none}
 #crop-modal .crop-index{top:20px;bottom:auto!important;right:64px}
 #crop-modal .crop-label{top:20px;bottom:auto;max-width:calc(100% - 170px)!important}
+#crop-modal .crop-like{top:64px;right:16px}
 #crop-modal .crop-ai-badge{top:64px}
 #crop-modal .crop-stage{margin-top:56px}   /* 편집 영역을 위 파일명·순번·닫기 줄 아래에서 시작(2026-11-05) */
 }
@@ -157,6 +171,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
     <button data-tab="dup">중복</button>
     <button data-tab="review">임시 보관함</button>
     <button data-tab="archive">보관함</button>
+    <button data-tab="liked" title="좋아요한 이미지 전부(refine·임시 보관함·보관함 모두) — L 키로 좋아요 토글"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:1em;height:1em;vertical-align:-.12em;fill:currentColor"><path d="M12 20.5s-8-4.6-8-10.6A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 8 2.5c0 6-8 10.6-8 10.6z"/></svg> 좋아요</button>
     <span class="cols" id="cols" title="열 수">
       <button data-col="1">1</button><button data-col="2">2</button><button data-col="3">3</button><button data-col="4">4</button><button data-col="5">5</button>
     </span>
@@ -179,6 +194,7 @@ html.crop-editing,body.crop-editing{overflow:hidden!important}
     <button type="button" class="crop-x" id="crop-x-btn" title="닫기 (Esc)"><i class="fas fa-times"></i></button>
     <button type="button" class="crop-nav" id="crop-prev-btn" title="이전 이미지 (←)">&#8249;</button>
     <button type="button" class="crop-nav" id="crop-next-btn" title="다음 이미지 (→)">&#8250;</button>
+    <button type="button" class="crop-like" id="crop-like-btn" title="좋아요 (L)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-8-4.6-8-10.6A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 8 2.5c0 6-8 10.6-8 10.6z"/></svg></button>
     <div class="crop-label" id="crop-label"></div>
     <div class="crop-index" id="crop-index"></div>
     <div class="crop-ai-badge" id="crop-ai-badge" title="AI(Real-ESRGAN)로 확정한 이미지 — 원본으로 되돌리면 사라짐">AI 업스케일</div>
@@ -260,6 +276,35 @@ async function findSimilar(name, btn) {
 // 중복 탭 카드 위치(2026-11-15) — 보관함에 있는 이미지와 같은 이미지가 refine 에 다시 들어온 경우도 묶여 나온다
 const WHERE = {refine: ['후보', ''], review: ['임시 보관함', '_review'], archive: ['보관함', '_archive']};
 let storedWhere = {};   // 중복 탭에 나온 보관함 이미지 이름 → 'review' | 'archive' (확정 때 나눠 보낸다)
+
+// 좋아요(2026-12-05) — 서버 likes.json(파일명 기준). 카드 우상단 ♥ · 자르기 화면 우상단 ♥ · L 키. '♥ 좋아요만' 버튼으로 걸러 본다
+const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-8-4.6-8-10.6A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 8 2.5c0 6-8 10.6-8 10.6z"/></svg>';
+const likes = new Set();
+async function loadLikes() {
+  try { const j = await api('/image/curate/api/likes'); likes.clear(); (j.names || []).forEach(n => likes.add(n)); } catch (e) { /* 못 받으면 비어 있는 채로 */ }
+}
+function paintLike(name) {
+  const on = likes.has(name);
+  document.querySelectorAll('#list .c').forEach(d => {
+    if (d.dataset.name !== name) return;
+    d.classList.toggle('liked', on);
+    const b = d.querySelector('.likebtn'); if (b) b.classList.toggle('on', on);
+  });
+  if (typeof cropEditor !== 'undefined') cropEditor.refreshLike();
+}
+async function toggleLike(name) {
+  if (!name) return;
+  const on = !likes.has(name);
+  if (on) likes.add(name); else likes.delete(name);
+  paintLike(name);
+  toast(on ? '♥ 좋아요' : '♡ 좋아요 해제', 1200);
+  try { await api('/image/curate/api/like', {name, liked: on}); }
+  catch (e) {
+    if (on) likes.delete(name); else likes.add(name);   // 저장 실패 — 원래대로
+    paintLike(name); toast('좋아요 저장 실패: ' + e.message, 4000);
+  }
+}
+
 function card(it, sub, mark, opt = {}) {
   const d = document.createElement('div');
   const stored = !sub && it.where && it.where !== 'refine';   // 중복 탭의 보관함 이미지 — 제거하면 중복 정리로 임시 보관함에
@@ -267,11 +312,14 @@ function card(it, sub, mark, opt = {}) {
   d.className = 'c' + (stored ? ' stored' : ''); d.dataset.name = it.name; d.dataset.sub = sub || '';
   if (it.v) vers[it.name] = it.v;
   const meta = (it.where ? `[${WHERE[it.where][0]}] ` : '') +
-    (stored ? `aes ${it.aes}`
+    (opt.liked ? '' : stored ? `aes ${it.aes}`
      : sub ? (it.src === 'dup' ? '중복 정리' : '후보 판정') + (it.ts ? ' · ' + it.ts.slice(5, 16).replace('T', ' ') : '')
      : `aes ${it.aes} · sim ${it.sim}` + (it.model != null ? ` · 취향 ${(1 - it.model).toFixed(3)}` : ''));   // 서버는 '제거될 가능성' — 높을수록 좋게 뒤집어 표시
-  d.innerHTML = `<img loading="lazy" alt=""><span class="badge"></span><button class="zoom" title="자르기 / 크게 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/></svg></button><div class="meta"></div>`;
+  d.innerHTML = `<img loading="lazy" alt=""><span class="badge"></span><button class="zoom" title="자르기 / 크게 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/></svg></button><button type="button" class="likebtn" title="좋아요 (L)">${HEART_SVG}</button><div class="meta"></div>`;
   d.querySelector('img').src = imgUrl(it.name, sub);
+  d.querySelector('.likebtn').onclick = e => { e.stopPropagation(); toggleLike(it.name); };
+  d.classList.toggle('liked', likes.has(it.name));
+  d.querySelector('.likebtn').classList.toggle('on', likes.has(it.name));
   d.querySelector('.meta').textContent = (it.crop ? '✂ 자르기 일치 · ' : '') + (it.simseed === undefined ? meta
     : (it.simseed === null ? '기준 이미지 · ' : `유사 ${it.simseed} · `) + meta);
   d.title = it.name;
@@ -390,6 +438,9 @@ document.addEventListener('keydown', e => {
     case 'Escape':
       if (viewerOpen()) { e.preventDefault(); closeViewer(); }
       break;
+    case 'l': case 'L': case 'ㅣ':   // 좋아요 토글(확대 보기 중인 이미지)
+      if (viewerOpen() && viewing && !e.repeat) { e.preventDefault(); toggleLike(viewing.dataset.name); }
+      break;
     case 'c': case 'C': case 'ㅊ':   // 확대 보기에서 자르기(ㅊ = 한글 자판의 c)
       if (viewerOpen() && viewing) { e.preventDefault(); cropEditor.open(viewing, {fromViewer: true}); }
       break;
@@ -404,20 +455,22 @@ function count() {
   if (tab === 'dup') { c.innerHTML = `제거 <b>${rm}</b>`; go.textContent = '제거 확정'; go.disabled = !rm; }
   if (tab === 'review') { c.innerHTML = `선택 <b>${sel}</b>`; go.textContent = '보관함으로 이동'; go.disabled = !sel; }
   if (tab === 'archive') { c.innerHTML = `선택 <b>${sel}</b>`; go.textContent = 'refine 으로 복원'; go.disabled = !sel; }
+  if (tab === 'liked') c.innerHTML = `좋아요 <b>${document.querySelectorAll('#list .c').length}</b>장 표시`;
+  go.style.display = tab === 'liked' ? 'none' : '';   // 좋아요 탭은 보기 전용 — 확정할 게 없다
   const go2 = $('#go2');
   go2.style.display = tab === 'review' ? '' : 'none';   // 임시 보관함: 주 동작은 '보관함으로 이동', 보조로 복원
   go2.disabled = !(tab === 'review' && sel);
   // 전체 선택(임시 보관함·보관함) — 전부 선택돼 있으면 '전체 해제'
-  const sa = $('#selall'), nCards = document.querySelectorAll('#list .c').length;
+  const sa = $('#selall'), nCards = cards().length;
   sa.style.display = subOf(tab) && nCards ? '' : 'none';
   sa.textContent = nCards && sel === nCards ? '전체 해제' : '전체 선택';
   $('#aiall').style.display = tab === 'cand' && nCards ? '' : 'none';
 }
 
 $('#selall').onclick = () => {
-  const cards = document.querySelectorAll('#list .c');
-  const all = [...cards].every(d => state[d.dataset.name] === 'sel');
-  cards.forEach(d => { state[d.dataset.name] = all ? '' : 'sel'; paint(d); });
+  const cs = cards();
+  const all = cs.every(d => state[d.dataset.name] === 'sel');
+  cs.forEach(d => { state[d.dataset.name] = all ? '' : 'sel'; paint(d); });
   count();
 };
 
@@ -427,16 +480,16 @@ let aiAllRun = false, aiAllStop = false;
 $('#aiall').onclick = async () => {
   const btn = $('#aiall');
   if (aiAllRun) { aiAllStop = true; btn.textContent = '중단하는 중…'; return; }
-  const cards = [...document.querySelectorAll('#list .c')].filter(d => state[d.dataset.name] !== 'rm');
-  if (!cards.length) { toast('대상 이미지가 없어요'); return; }
-  if (!confirm(`제거 표시하지 않은 ${cards.length}장을 원본으로 되돌린 뒤 AI로 확정합니다.
+  const targets = cards().filter(d => state[d.dataset.name] !== 'rm');
+  if (!targets.length) { toast('대상 이미지가 없어요'); return; }
+  if (!confirm(`제거 표시하지 않은 ${targets.length}장을 원본으로 되돌린 뒤 AI로 확정합니다.
 ` +
-               `이미지 크기는 그대로이고, 이미 AI 배지가 붙은 이미지는 건너뜁니다. 건당 5~10초(약 ${Math.ceil(cards.length * 7.5 / 60)}분) 걸립니다. 진행할까요?`)) return;
+               `이미지 크기는 그대로이고, 이미 AI 배지가 붙은 이미지는 건너뜁니다. 건당 5~10초(약 ${Math.ceil(targets.length * 7.5 / 60)}분) 걸립니다. 진행할까요?`)) return;
   aiAllRun = true; aiAllStop = false;
   let ok = 0, skip = 0, already = 0, i = 0;
-  for (const d of cards) {
+  for (const d of targets) {
     if (aiAllStop) break;
-    i++; btn.textContent = `중단 (${i}/${cards.length})`;
+    i++; btn.textContent = `중단 (${i}/${targets.length})`;
     const nm = d.dataset.name;
     try {
       const j = await api('/image/curate/api/ai-reconfirm', {name: nm});
@@ -454,6 +507,7 @@ $('#aiall').onclick = async () => {
 
 async function load() {
   state = {}; storedWhere = {}; $('#list').innerHTML = ''; $('#info').textContent = '불러오는 중…'; $('#flip').style.display = 'none'; count();
+  await loadLikes();   // 카드를 만들기 전에 — 하트·'좋아요만 보기' 표시가 처음부터 맞게
   try {
     if (tab === 'cand') {
       const j = await api(`/image/curate/api/candidates?n=${nPer}&order=${candOrder}`);
@@ -540,6 +594,16 @@ async function load() {
         };
       });
       if (!j.groups.length && !simShown.length) $('#list').innerHTML = '<div class="empty">중복 그룹이 없습니다.</div>';
+    } else if (tab === 'liked') {
+      const j = await api(`/image/curate/api/liked?n=${nPer}`);
+      $('#info').innerHTML = `좋아요 <b>${j.total}</b>장 중 <b>${j.items.length}</b>장 (무작위 · 이 탭을 다시 누르면 새로 뽑음) · refine·임시 보관함·보관함 어디에 있든 모읍니다. ` +
+        `카드의 [위치] 표시 · 하트(L)로 해제 · ⤢ 로 자르기` + (j.missing ? ` · 파일이 없어 빠진 좋아요 ${j.missing}장` : '') +
+        `<br>표시 수 <select id="nsel">${[50, 100, 150, 300].map(n => `<option ${n === nPer ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+      $('#nsel').onchange = e => { nPer = +e.target.value; load(); };
+      const g = document.createElement('div'); g.className = 'grid';
+      j.items.forEach(it => g.appendChild(card(it, WHERE[it.where][1], s => s, {liked: true})));
+      $('#list').appendChild(g);
+      if (!j.items.length) $('#list').innerHTML = '<div class="empty">좋아요한 이미지가 없습니다.</div>';
     } else if (tab === 'archive') {
       const j = await api('/image/curate/api/review?where=archive');
       $('#info').innerHTML = `보관함(refine/_archive) <b>${j.items.length}</b>장 · 임시 보관함에서 마지막 검토를 마친 이미지입니다. ` +
@@ -577,7 +641,7 @@ async function load() {
 }
 
 $('#flip').onclick = () => {
-  document.querySelectorAll('#list .c').forEach(d => { state[d.dataset.name] = state[d.dataset.name] === 'rm' ? 'keep' : 'rm'; paint(d); });
+  cards().forEach(d => { state[d.dataset.name] = state[d.dataset.name] === 'rm' ? 'keep' : 'rm'; paint(d); });
   count();
 };
 
@@ -773,11 +837,18 @@ const cropEditor = (function () {
     markBtn.style.display = on ? '' : 'none';
     markBtn.textContent = s === 'rm' ? '제외' : '유지';
   }
+  // 좋아요 버튼(2026-12-05) — 우상단 ♥, L 키. 카드의 하트와 같은 상태(likes)를 쓴다
+  const likeBtn = $('#crop-like-btn');
+  function refreshLike() {
+    const on = !!(st && likes.has(nameOf(st.item)));
+    likeBtn.classList.toggle('on', on);
+  }
+  likeBtn.onclick = () => { if (st) toggleLike(nameOf(st.item)); };
   markBtn.onclick = () => { if (st && st.item && st.item.onclick) { st.item.onclick(); updateMark(); } };   // 카드 클릭과 같은 전환·집계
   function updateIndex() {
     if (!st) { indexEl.textContent = ''; labelEl.textContent = ''; markBtn.style.display = 'none'; return; }
     labelEl.textContent = st.name;
-    updateMark();
+    updateMark(); refreshLike();
     const list = cards(), pos = list.indexOf(st.item);
     indexEl.textContent = `${pos >= 0 ? pos + 1 : '-'} / ${list.length}`;
   }
@@ -1042,6 +1113,7 @@ const cropEditor = (function () {
       case 'ArrowLeft': case 'PageUp': e.preventDefault(); goPrev(); break;
       case 'Escape': e.preventDefault(); close(); break;
       case 'o': case 'O': case 'ㅐ': e.preventDefault(); if (!e.repeat) toggleOriginView(); break;
+      case 'l': case 'L': case 'ㅣ': e.preventDefault(); if (!e.repeat) likeBtn.click(); break;   // 좋아요 토글(ㅣ = 한글 자판의 l)
       case 'r': case 'R': case 'ㄱ': e.preventDefault(); if (!e.repeat) rotate(e.shiftKey ? -90 : 90); break;   // Shift = 반시계
       case ' ': case 'Enter':
         e.preventDefault();
@@ -1209,7 +1281,7 @@ const cropEditor = (function () {
   }
   rotateBtn.onclick = () => rotate(90);
 
-  return {open};
+  return {open, refreshLike};
 })();
 
 load();

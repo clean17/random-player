@@ -38,6 +38,7 @@ numpy 로만 읽는다. 캐시에 없는 파일은 건너뛴다.
 """
 import contextlib
 import os
+import random
 import shutil
 import subprocess
 import threading
@@ -267,7 +268,7 @@ def _compute() -> Dict:
     """현재 refine 최상위 이미지 기준 점수. 캐시·판정·refine 목록이 그대로면 재사용한다."""
     files = list_images(REF_IMAGE_DIR)
     names_now = [f[0] for f in files]
-    key = (_mtime(CACHE_PATH), _mtime(FEAT_PATH), _mtime(LABELS_PATH), len(names_now), hash(tuple(names_now)))
+    key = (_mtime(CACHE_PATH), _mtime(FEAT_PATH), _mtime(LABELS_PATH), _mtime(LIKES_PATH), len(names_now), hash(tuple(names_now)))
     if _state_cache['key'] == key:
         return _state_cache['val']
 
@@ -295,8 +296,10 @@ def _compute() -> Dict:
     y = np.zeros(len(pool_idx), dtype=int)
     y[len(ci):] = 1
     keep_mask = np.array([labels.get(n, {}).get('label') == 'keep' for n in cur] + [False] * len(rm))
+    liked = set(_load_likes())   # 좋아요 이미지는 유지보다 강한 긍정 가중(scoring.LIKE_WEIGHT)
+    like_mask = np.array([n in liked for n in cur] + [False] * len(rm))
     model_prob = None
-    clf = scoring.train_model(X_all[pool_idx], y, keep_mask)
+    clf = scoring.train_model(X_all[pool_idx], y, keep_mask, like_mask)
     if clf is not None:
         model_prob = clf.predict_proba(X_all[ci])[:, 1]
     final = scoring.final_scores(sc['combined'], model_prob)
@@ -485,7 +488,7 @@ def api_ai_reconfirm():
     r = image_mod.ai_reconfirm_full('refine', name)
     if r.get('ok'):
         log.info('curate ai-reconfirm %s -> %s', name, r['size'])
-    else:
+    elif not r.get('skipped'):   # 이미 AI 배지가 있어 건너뛴 건 정상 동작이라 로그를 남기지 않는다(2026-12-05)
         log.warning('curate ai-reconfirm skip %s: %s', name, r.get('note'))
     return jsonify(r)
 
@@ -514,7 +517,13 @@ def api_round():
     if action not in ('start', 'end'):
         return jsonify({'error': 'invalid action'}), 400
     with _lock:
-        prev = _load_round() or {}
+        # 회차 번호는 종료(started=None)된 상태에서도 읽어야 한다 — _load_round 는 진행 중이 아니면 None 이라
+        # 종료 뒤 다시 시작할 때마다 번호가 2로 되돌아갔다(2026-12-05 수정)
+        try:
+            with open(ROUND_PATH, 'r', encoding='utf-8') as f:
+                prev = json.load(f) or {}
+        except (OSError, ValueError):
+            prev = {}
         if action == 'start':
             # 판정 ts 는 초 단위라, 같은 초에 확정한 1회차 판정이 '이번 회차'로 잡히지 않게 1초 뒤로
             r = {'n': int(prev.get('n', 1)) + 1,
@@ -777,6 +786,71 @@ def api_not_dup():
 
 
 _SUBS = {'review': REVIEW_SUBDIR, 'archive': ARCHIVE_SUBDIR}
+
+
+# ── 좋아요(2026-12-05) ─────────────────────────────────────────────────────
+# 이미지 파일명(basename) 목록을 likes.json 에 둔다. 판정(labels.json)·취향 학습과는 무관하고, 이미지가 refine·_review·_archive 사이를
+# 옮겨 다녀도 이름이 같아 그대로 따라간다. 화면은 '좋아요만 보기'로 걸러 본다.
+LIKES_PATH = os.path.join(os.path.dirname(LABELS_PATH), 'likes.json')
+_likes_lock = threading.Lock()
+
+
+def _load_likes() -> List[str]:
+    try:
+        with open(LIKES_PATH, 'r', encoding='utf-8') as f:
+            return list(json.load(f))
+    except (OSError, ValueError):
+        return []
+
+
+@curate_bp.route('/api/likes', methods=['GET'])
+@login_required
+def api_likes():
+    return jsonify({'names': _load_likes()})
+
+
+@curate_bp.route('/api/like', methods=['POST'])
+@login_required
+def api_like():
+    data = request.get_json(silent=True) or {}
+    name = os.path.basename(data.get('name') or '')
+    if not name:
+        return jsonify({'error': 'invalid name'}), 400
+    liked = bool(data.get('liked'))
+    with _likes_lock:
+        cur = set(_load_likes())
+        if liked:
+            cur.add(name)
+        else:
+            cur.discard(name)
+        os.makedirs(os.path.dirname(LIKES_PATH), exist_ok=True)
+        tmp = LIKES_PATH + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(sorted(cur), f, ensure_ascii=False, indent=0)
+        os.replace(tmp, LIKES_PATH)
+    return jsonify({'name': name, 'liked': liked, 'total': len(cur)})
+
+
+@curate_bp.route('/api/liked', methods=['GET'])
+@login_required
+def api_liked():
+    """좋아요한 이미지 전부(refine·임시 보관함·보관함 어디에 있든) 무작위 순서로 ?n= 장. 후보 목록과는 별개."""
+    try:
+        n = max(1, min(int(request.args.get('n', DEFAULT_N)), 1000))
+    except ValueError:
+        n = DEFAULT_N
+    liked = set(_load_likes())
+    where = {}
+    for key, sub in (('archive', ARCHIVE_SUBDIR), ('review', REVIEW_SUBDIR), ('refine', '')):   # 뒤에 쓴 refine 이 우선
+        d = os.path.join(REF_IMAGE_DIR, sub) if sub else REF_IMAGE_DIR
+        if os.path.isdir(d):
+            for nm, _s, _m in list_images(d):
+                if nm in liked:
+                    where[nm] = key
+    names = list(where)
+    random.shuffle(names)
+    return jsonify({'items': [{'name': nm, 'where': where[nm]} for nm in names[:n]],
+                    'total': len(names), 'missing': len(liked) - len(names)})
 
 
 @curate_bp.route('/api/review', methods=['GET'])
