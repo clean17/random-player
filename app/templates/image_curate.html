@@ -1120,8 +1120,10 @@ const cropEditor = (function () {
       await open(st.item);
       const framed = !!(j.last_crop && cropper && applyFrame(cropper, j.last_crop));
       if (st) { st.notice = framed ? '원본으로 되돌렸어요 ✓ · 이전 틀 복원' : '원본으로 되돌렸어요 ✓'; updateInfo(); }
+      return true;
     } catch (err) {
       info.textContent = '되돌리기 실패: ' + err.message;
+      return false;
     } finally { restoreBtn.disabled = false; }
   };
 
@@ -1154,7 +1156,17 @@ const cropEditor = (function () {
     }
   }
   saveBtn.onclick = () => doSave(false);
-  aiBtn.onclick = () => doSave(true);
+  // 'AI로 확정' = '원본으로 되돌리기' → 'AI로 확정'(2026-12-05 사용자 요청). 되돌릴 원본이 있을 때(버튼이 보일 때)만 먼저 되돌린다.
+  // 되돌리기가 실패하면 AI 확정은 하지 않는다. 원본 보기 중에는 doSave 가 막으므로 되돌리지도 않는다.
+  aiBtn.onclick = async () => {
+    if (!cropper || saving || originView.classList.contains('on')) return;
+    if (restoreBtn.style.visibility === 'visible') {
+      aiBtn.disabled = true;
+      const ok = await restoreBtn.onclick();
+      if (!ok) { aiBtn.disabled = false; return; }
+    }
+    doSave(true);
+  };
 
   // 회전(2026-11-05) — refine 갤러리 편집기(image_list_masonry.html rotate)와 같은 방식. 90° 단위로 브라우저가 돌린 사본(blob)으로
   // 편집기를 다시 만들고, 저장은 서버가 원본을 같은 각도로 돌린 뒤 자른다(payload.rotate). 확정하면 각도는 0으로 돌아온다.
