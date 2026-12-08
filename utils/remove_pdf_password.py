@@ -1,3 +1,4 @@
+# python utils/remove_pdf_password.py
 from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 
@@ -28,7 +29,7 @@ def remove_pdf_password(input_path: str, output_path: str, password: str) -> Non
 if __name__ == "__main__":
     # 예시
     remove_pdf_password(
-        input_path=r"C:\Users\user\Downloads\10.퍼스트정보\2026년 7월 kt M모바일 명세서(문서열기암호：주민번호 앞 6자리).pdf",
-        output_path=r"C:\Users\user\Downloads\10.퍼스트정보\2026년 7월 kt M모바일 명세서 (박인우).pdf",
+        input_path=r"C:\Users\user\Downloads\2026년 11월 kt M모바일 명세서(문서열기암호：주민번호 앞 6자리).pdf",
+        output_path=r"C:\Users\user\Downloads\10.퍼스트정보\2026년 11월 kt M모바일 명세서.pdf",
         password="940317"
     )
