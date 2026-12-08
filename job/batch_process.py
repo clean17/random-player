@@ -20,6 +20,8 @@ _active_processes_lock = threading.Lock()
 _job = None
 _job_lock = threading.Lock()
 
+_batch_logger_lock = threading.Lock()
+
 _BATCH_LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'logs', 'job')
 
 
@@ -32,10 +34,19 @@ def _get_batch_logger() -> 'logging.Logger':
     잡이 실제로 도는지 로그로 확인이 안 됐던 사고 참고. kiwoom_api.get_trading_logger()와
     동일한 idempotent 파일 로거 패턴(logger.handlers 비었을 때만 부착)을 따른다.
     """
-    os.makedirs(_BATCH_LOG_DIR, exist_ok=True)
     log = logging.getLogger('batch_subprocess')
     if log.handlers:
         return log
+    # 2026-10-11: 서버 기동 직후 여러 잡이 동시에 처음 호출하면 두 스레드가 모두 위 검사를 통과해 파일 핸들러가
+    # 2개 붙을 수 있다 — 10/05·10/10·10/11 로그의 모든 줄이 같은 시각(ms)으로 두 번씩 기록된 원인으로 추정. 잠금 안에서 다시 확인한다.
+    with _batch_logger_lock:
+        if log.handlers:
+            return log
+        return _init_batch_logger(log)
+
+
+def _init_batch_logger(log):
+    os.makedirs(_BATCH_LOG_DIR, exist_ok=True)
     log.setLevel(logging.INFO)
     log.propagate = False  # 앱 root/waitress 로거로 전파 안 함(logs/app 쪽 중복 기록 방지)
     formatter = logging.Formatter('%(asctime)s [%(levelname)s] %(message)s')
@@ -87,7 +98,11 @@ def _assign_to_job(pid):
 # Job Object에도 등록해 서버가 비정상 종료돼도 OS가 정리한다(이중 안전장치).
 def _run_subprocess(argv, cwd=None):
     log = _get_batch_logger()
-    script_label = argv[-1] if argv else str(argv)
+    # 2026-11-29: 라벨 = 스크립트 경로 + 뒤 인자. 예전엔 argv[-1]만 찍어서 인자가 붙는 잡은 '--mock'·'kr'·종목코드처럼
+    # 무엇이 돌았는지 알 수 없었다. 스케줄러 탭(job/scheduler_catalog.last_runs)이 이 라벨로 최근 실행을 찾는다.
+    _si = next((i for i, a in enumerate(argv or []) if str(a).lower().endswith(('.py', '.bat'))), None)
+    script_label = (' '.join(str(a) for a in argv[_si:]) if _si is not None
+                    else (argv[-1] if argv else str(argv)))
     log.info(f'시작: {script_label}')
     tail = deque(maxlen=50)
     line_count = 0
@@ -97,6 +112,9 @@ def _run_subprocess(argv, cwd=None):
         cwd=cwd,                               # 자식 프로세스의 현재 작업 디렉토리(working directory) 를 지정
         stdout=subprocess.PIPE,                # 주석하면 자식 프로세스의 출력이 파이프로 캡처되지 않고 기본 출력 스트림으로 흘러간다
         stderr=subprocess.STDOUT,              # stderr도 stdout으로 합치기(편함)
+        # 입력은 막는다(EOF). 안 막으면 서버 콘솔을 물려받아, 배치 파일 끝의 pause 가 키 입력을 기다리며 영영 멈췄다
+        # (2026-10-11 확인: 10시 renew_chickchick_cert.bat 이 매일 다음 재시작까지 23시간 넘게 io 스레드를 붙잡음).
+        stdin=subprocess.DEVNULL,
         text=True,                             # stdout에서 읽히는 값이 bytes가 아니라 str(문자열)로
         encoding="utf-8",                      # 부모도 UTF-8로 읽기
         errors="replace",                      # ignore 대신 replace 추천(문제 보이게)
@@ -325,14 +343,14 @@ def predict_stock_graph(stock):
 # (구버전 multi_kor_stocks.py/new_nasdaq_multi.py)와는 별개 트랙. 결과는 F:\lgbm_stocks\<YYYYMMDD>\
 # <kr|us>\ 에 저장되고 /image/lgbm-stocks/<kr|us> 로 조회한다(app/image.py 참고).
 def predict_kr_stocks_lgbm():
-    print('    ############################### predict_kr_stocks_lgbm ###############################')
+    # print('    ############################### predict_kr_stocks_lgbm ###############################')
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\multi_kor_stocks_lgbm.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script], cwd=r"C:\my-project\AutoSales.py")
 
 
 def predict_us_stocks_lgbm():
-    print('    ############################### predict_us_stocks_lgbm ###############################')
+    # print('    ############################### predict_us_stocks_lgbm ###############################')
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\multi_us_stocks_lgbm.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script], cwd=r"C:\my-project\AutoSales.py")
@@ -354,7 +372,7 @@ def collect_investor_flow():
     PER/PBR 사고(현재 스냅샷을 과거 전체에 방송)와는 성격이 다르고, API가 최근 50일만
     돌려주므로 덮어쓰기 범위도 그 안으로 제한된다.
     """
-    print('    ############################### collect_investor_flow ###############################')
+    # print('    ############################### collect_investor_flow ###############################')
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\12_collect_investor_flow.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script,
@@ -364,7 +382,7 @@ def collect_investor_flow():
 
 def refresh_kr_lgbm_gallery():
     """국장 LGBM 갤러리 차트를 신호일 이후까지 이어 그린다(파일 대체)."""
-    print('    ############################### refresh_kr_lgbm_gallery ###############################')
+    # print('    ############################### refresh_kr_lgbm_gallery ###############################')
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\refresh_lgbm_gallery.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script, "--market", "kr"],
@@ -373,20 +391,74 @@ def refresh_kr_lgbm_gallery():
 
 def refresh_us_lgbm_gallery():
     """미장 LGBM 갤러리 차트를 신호일 이후까지 이어 그린다(파일 대체)."""
-    print('    ############################### refresh_us_lgbm_gallery ###############################')
+    # print('    ############################### refresh_us_lgbm_gallery ###############################')
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\refresh_lgbm_gallery.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script, "--market", "us"],
                     cwd=r"C:\my-project\AutoSales.py")
 
 
+# ── 오늘 기준가 파일 (AutoSales 등락률 계산용, 2026-11-17) ─────────────────────────────────
+# AutoSales의 utils.update_today_ohlcv_from_amount()가 오늘 등락률을 '토스 일봉 종가 / 기준가'로
+# 계산하는데, 토스 공식 API엔 기준가가 없어 pkl 직전 종가로 대신했다. 그런데 2026-09-14 KRX
+# 애프터마켓(16:00~20:00) 신설 뒤 일봉 종가는 20:00 마지막 체결가라 다음 날 기준가(정규장 종가)와
+# 매일 어긋난다 — 036710 2026-11-11: 실제 +29.82%(상한가)가 +32.37%로, 005930 2026-11-17: 실제
+# -1.68%가 -0.62%로 계산됐다. AutoSales는 키움을 안 쓰므로 여기서 키움 ka10095로 전 종목 기준가를
+# 하루 한 번 받아 파일로 넘긴다(100종목/회 -> 약 29회). 형식은 AutoSales utils._load_kr_base_prices()와 맞출 것.
+KR_BASE_PRICE_PATH = r"C:\my-project\AutoSales.py\data\kr_base_price.json"
+_KR_PICKLE_DIR = r"C:\my-project\AutoSales.py\data\pickle"
+_KR_BASE_PRICE_MIN_COVERAGE = 0.5   # 이 비율 미만만 받아지면 저장하지 않고 다음 실행에서 다시 받는다
+_kr_base_price_lock = threading.Lock()
+
+
+def ensure_kr_base_prices() -> None:
+    """오늘(KRX 영업일, 09:00 이후) 기준가 파일이 없으면 받아서 원자적으로 쓴다. 이미 오늘 것이면 바로 리턴.
+
+    09:00 전엔 키움 기준가가 전날 값일 수 있어 받지 않는다(그 시간 AutoSales는 pkl 폴백 그대로).
+    실패해도 예외를 올리지 않는다 — 뒤의 AutoSales 스크립트는 파일이 없으면 기존 폴백으로 돈다."""
+    import re
+    import json
+    import datetime as _dt
+    log = _get_batch_logger()
+    try:
+        from auto_trading.kiwoom_api import is_krx_business_day, get_base_prices
+        now = _dt.datetime.now()
+        if not is_krx_business_day(now.date()) or now.time() < _dt.time(9, 0):
+            return
+        today = now.strftime('%Y%m%d')
+        with _kr_base_price_lock:
+            try:
+                with open(KR_BASE_PRICE_PATH, 'r', encoding='utf-8') as f:
+                    if json.load(f).get('date') == today:
+                        return
+            except (OSError, ValueError):
+                pass
+            codes = sorted(n[:-4] for n in os.listdir(_KR_PICKLE_DIR)
+                           if re.fullmatch(r'[0-9][0-9A-Z]{5}\.pkl', n))
+            started = time.perf_counter()
+            base = get_base_prices(codes)
+            if len(base) < len(codes) * _KR_BASE_PRICE_MIN_COVERAGE:
+                log.error(f'kr_base_price: 기준가 {len(base)}/{len(codes)}종목만 받아져 저장 안 함(다음 실행에서 재시도)')
+                return
+            tmp = KR_BASE_PRICE_PATH + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump({'date': today, 'fetched_at': now.isoformat(timespec='seconds'), 'base': base}, f)
+            os.replace(tmp, KR_BASE_PRICE_PATH)
+            log.info(f'kr_base_price: 오늘({today}) 기준가 {len(base)}/{len(codes)}종목 저장 '
+                     f'({time.perf_counter() - started:.1f}초) -> {KR_BASE_PRICE_PATH}')
+    except Exception as e:
+        log.error(f'kr_base_price: 기준가 파일 생성 실패(AutoSales는 pkl 직전 종가 폴백): {e}')
+
+
 def update_interest_stocks():
+    ensure_kr_base_prices()
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\1_periodically_update_today_interest_stocks.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script], cwd=r"C:\my-project\AutoSales.py")
 
 
 def find_stocks():
+    ensure_kr_base_prices()
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\2_finding_stocks_with_increased_volume.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script], cwd=r"C:\my-project\AutoSales.py")
@@ -395,6 +467,7 @@ def find_stocks():
 # 신호 재설계 병행검증(target='interest_v2') — find_stocks(기존 2_)와 완전히 분리된 트랙.
 # 기존 화면/자동매수는 target='interest'만 보므로 이 결과는 실거래에 영향을 주지 않는다.
 def find_stocks_advanced():
+    ensure_kr_base_prices()
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\2_finding_stocks_advanced.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script], cwd=r"C:\my-project\AutoSales.py")
@@ -427,6 +500,12 @@ def find_low_stocks():
 def find_low_stocks_v2():
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\4_find_low_point_v2.py"
+    _run_subprocess([venv_python, "-u", "-X", "utf8", py_script], cwd=r"C:\my-project\AutoSales.py")
+
+
+def find_low_stocks_v3():
+    venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
+    py_script = r"C:\my-project\AutoSales.py\job\4_find_low_point_v3.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script], cwd=r"C:\my-project\AutoSales.py")
 
 
@@ -489,10 +568,30 @@ def fetch_held_stock_data_priority():
     if not codes:
         return
 
+    ensure_kr_base_prices()
     venv_python = r"C:\my-project\AutoSales.py\venv\Scripts\python.exe"
     py_script = r"C:\my-project\AutoSales.py\job\0-2_priority_fetch_held_stock_data.py"
     _run_subprocess([venv_python, "-u", "-X", "utf8", py_script, *sorted(codes)],
                      cwd=r"C:\my-project\AutoSales.py")
+
+
+# 국장 공식 등락률·정규장 OHLCV 자동 갱신 (2026-11-29). 자세한 건 job/backfill_kr_official_close.py docstring(분봉 방식).
+# pkl 일봉은 9/14부터 09:00~20:00 통합값이라, 키움 30분봉으로 그날 정규장(09:00~15:59) 값과 기준가를 구해
+# pkl '등락률'·'정규장X비율'을 쓴다. 20:40 = 애프터마켓(~20:00) 봉이 다 나오고, 2_finding(마지막 20:15 시작)이
+# 그날 행의 등락률을 20:25쯤까지 다시 쓴 뒤.
+KR_OFFICIAL_CLOSE_SCRIPT = r"C:\my-project\random-player\job\backfill_kr_official_close.py"
+
+
+def update_kr_regular_session():
+    from auto_trading.kiwoom_api import is_krx_business_day
+    import datetime as _dt
+    if not is_krx_business_day():
+        return
+    today = _dt.date.today().isoformat()
+    venv_python = r"C:\my-project\random-player\venv\Scripts\python.exe"
+    _run_subprocess([venv_python, "-u", "-X", "utf8", KR_OFFICIAL_CLOSE_SCRIPT,
+                     "--minute-fetch", "--today", "--minute-apply", "--since", today],
+                    cwd=r"C:\my-project\random-player")
 
 
 # 미장 pkl 주 1회 전체 갱신(1500일). 국장 update_stock_data_daily에 대응하는 미국판 —
@@ -578,6 +677,78 @@ def reconcile_kiwoom_fills_final():
         reconcile_fills(finalize=True)
     except Exception as e:
         _log.error(f'reconcile_kiwoom_fills_final 실패: {e}')
+
+
+def clear_reserved_stocks_daily():
+    """평일 20:00 — 자동매수 대상(reserved) 체크 전부 해제 (2026-11-14 사용자 요청).
+    체크는 '그날 15:21 매수용'이라 다음 날까지 남으면 의도치 않게 다시 사게 된다."""
+    from auto_trading.kiwoom_trailing_stop import _log
+    try:
+        from app.repository.stocks.stocks import clear_all_reserved_stocks
+        n = clear_all_reserved_stocks()
+        _log.info(f'[reserved] 20:00 자동매수 대상 체크 일괄 해제 {n}건')
+    except Exception as e:
+        _log.error(f'clear_reserved_stocks_daily 실패: {e}')
+
+
+# ── 거래대금 낮은 즐겨찾기 자동 해제 (2026-12-02 사용자 요청) ───────────────────────────
+FAV_CLEAN_TODAY_MAX = 1_000_000_000      # 오늘 거래대금 10억 이하 AND
+FAV_CLEAN_AVG5_MAX = 2_000_000_000       # 직전 5거래일 평균 거래대금 20억 이하 -> 즐겨찾기 해제
+FAV_CLEAN_PKL_DIR = r"C:\my-project\AutoSales.py\data\pickle"
+
+
+def log_favorite_cleanup_config():
+    from auto_trading.kiwoom_trailing_stop import _log
+    _log.info(f'[즐겨찾기 정리] 평일 21:00 — 오늘 거래대금 {FAV_CLEAN_TODAY_MAX // 100_000_000}억 이하 AND '
+              f'직전 5거래일 평균 {FAV_CLEAN_AVG5_MAX // 100_000_000}억 이하면 즐겨찾기 해제 (거래대금=종가×거래량, pkl 기준)')
+
+
+def cleanup_low_volume_favorites():
+    """평일 21:00 — 즐겨찾기 중 오늘 거래대금 10억 이하이고 직전 5거래일 평균 20억 이하인 종목을 해제한다.
+    거래대금 = 종가×거래량(애프터마켓 포함, 추천종목 v2 amt20과 같은 정의). 21:00엔 20:40 공식값 반영이 끝난 뒤다.
+    pkl에 오늘 행이 없거나(휴장·거래정지·수집 실패) 이력이 6거래일 미만이면 판단 근거가 없어 건너뛴다(해제 안 함)."""
+    import datetime as _dt
+    import pandas as pd
+    from auto_trading.kiwoom_trailing_stop import _log
+    try:
+        from auto_trading.kiwoom_api import is_krx_business_day
+        today = _dt.date.today()
+        if not is_krx_business_day(today):
+            return
+        from app.repository.stocks.stocks import get_all_favorite_stock_codes, clear_favorite_stocks_by_codes
+        codes = sorted(get_all_favorite_stock_codes())
+        remove, skipped = [], []
+        for code in codes:
+            try:
+                df = pd.read_pickle(os.path.join(FAV_CLEAN_PKL_DIR, f'{code}.pkl'))
+                df = df[~df.index.duplicated(keep='last')].sort_index()
+                if len(df) < 6 or df.index[-1].date() != today:
+                    skipped.append(code)
+                    continue
+                amt = (df['종가'] * df['거래량']).astype(float)
+                t_amt, avg5 = float(amt.iloc[-1]), float(amt.iloc[-6:-1].mean())
+                if pd.isna(t_amt) or pd.isna(avg5):
+                    skipped.append(code)
+                    continue
+                if t_amt <= FAV_CLEAN_TODAY_MAX and avg5 <= FAV_CLEAN_AVG5_MAX:
+                    remove.append((code, t_amt, avg5))
+            except Exception:
+                skipped.append(code)
+        n = clear_favorite_stocks_by_codes([c for c, _, _ in remove])
+        detail = ', '.join(f'{c}(오늘 {t / 1e8:.1f}억/5일 {a / 1e8:.1f}억)' for c, t, a in remove)
+        _log.info(f'[즐겨찾기 정리] 대상 {len(codes)}종목 중 {n}건 해제, 판단 불가(오늘 행 없음 등) {len(skipped)}건. {detail}')
+    except Exception as e:
+        _log.error(f'cleanup_low_volume_favorites 실패: {e}')
+
+
+def mark_kiwoom_flow_exits():
+    """평일 20:35 (모의 프로세스) — 오늘 fire 매수 종목의 확정 수급이 외국인·기관 둘 다 순매도면
+    다음 거래일 시가 매도로 표시한다(2026-11-30). 근거는 kiwoom_trailing_stop.FLOW_EXIT_ENABLED 주석."""
+    from auto_trading.kiwoom_trailing_stop import mark_flow_exits, _log
+    try:
+        mark_flow_exits()
+    except Exception as e:
+        _log.error(f'mark_kiwoom_flow_exits 실패: {e}')
 
 
 def run_kiwoom_fire_buy():

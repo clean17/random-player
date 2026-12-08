@@ -44,6 +44,17 @@ def delete_delisted_stock(conn=None):
     return deleted_count
 
 
+# 2026-12-02: 시세가 2거래일 이상 끊긴 종목을 상장폐지로 간주해 목록에서 뺀다(flag=FALSE, 행은 지우지 않는다).
+# ⚠️ update_stock_list(upsert)는 flag를 TRUE로 되돌리지 않는다 — 오판으로 제거됐다면 수동으로
+#    `update stocks set flag = TRUE where stock_code = '...'` 로 복구해야 한다.
+@db_transaction
+def delist_stock(stock_code: str, nation: str = 'kor', conn=None) -> int:
+    sql = "update stocks set flag = FALSE where nation = %s and stock_code = %s and flag = TRUE;"
+    with conn.cursor() as cur:
+        cur.execute(sql, (nation, stock_code))
+        return cur.rowcount
+
+
 # 30분마다 종가, 로고를 수정
 @db_transaction
 def update_interest_stock_list_close(rows: Sequence[Tuple[float, str, str, str]], conn=None, batch_size: int = 500) -> None:
@@ -173,6 +184,28 @@ def upsert_favorite_stocks(stock: "StockDTO", conn=None) -> Tuple[Optional[int],
         return (row[0], row[1]) if row else (None, None)
 
 
+@db_transaction
+def get_all_favorite_stock_codes(conn=None) -> set:
+    """flag=true인 즐겨찾기 종목코드 전체(사용자 무관) — 배치 잡 전용(로그인 세션 없음, 단일 사용자 계좌)."""
+    with conn.cursor() as cur:
+        cur.execute("select distinct stock_code from favorite_stocks where flag = True;")
+        return {str(r[0]).zfill(6) for r in cur.fetchall() if r[0]}
+
+
+@db_transaction
+def clear_favorite_stocks_by_codes(codes, conn=None) -> int:
+    """주어진 종목코드의 즐겨찾기를 모든 사용자에 대해 flag=false로 해제 — 배치 전용."""
+    codes = list(codes)
+    if not codes:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE favorite_stocks SET updated_at = now(), flag = False "
+            "WHERE flag = True AND stock_code = ANY(%s);",
+            (codes,))
+        return cur.rowcount
+
+
 # ── reserved_stocks (자동매수 대상으로 직접 체크한 종목) ─────────────────────
 # favorite_stocks와 동일 구조(id/created_at/updated_at/user_id/stock_code/flag,
 # (stock_code, user_id) 유니크). 즐겨찾기는 '보기 편하려고' 담는 것이고,
@@ -192,12 +225,18 @@ def get_reserved_stocks(user_id, conn=None):
 
 
 @db_transaction
-def get_reserved_stock_codes(conn=None) -> set:
+def get_reserved_stock_codes(since=None, conn=None) -> set:
     """flag=true인 reserved 종목코드 전체(사용자 무관) — 배치(자동매수) 잡에서 사용.
     스케줄러에는 로그인 세션이 없어 user_id를 특정할 수 없고, 이 계좌는 단일 사용자 기준이라
-    get_favorite_stocks_info_api()와 동일하게 user 필터 없이 조회한다."""
+    get_favorite_stocks_info_api()와 동일하게 user 필터 없이 조회한다.
+    since(datetime)가 있으면 그 이후에 체크(updated_at)된 것만 — 평일 20:00 해제 잡이 아직 안 돈
+    상태에서도 '지난 해제 시각 이전 체크'를 무효로 보기 위함(2026-11-14)."""
     with conn.cursor() as cur:
-        cur.execute("select distinct stock_code from reserved_stocks where flag = True;")
+        if since is None:
+            cur.execute("select distinct stock_code from reserved_stocks where flag = True;")
+        else:
+            cur.execute("select distinct stock_code from reserved_stocks where flag = True and updated_at >= %s;",
+                        (since,))
         return {str(r[0]).zfill(6) for r in cur.fetchall() if r[0]}
 
 
@@ -238,6 +277,15 @@ def clear_reserved_stocks(user_id, conn=None) -> int:
         WHERE user_id = %s AND flag = True;
         """
         cur.execute(sql, (user_id,))
+        return cur.rowcount
+
+
+@db_transaction
+def clear_all_reserved_stocks(conn=None) -> int:
+    """모든 사용자의 자동매수 대상 체크를 flag=false로 일괄 해제 — 배치(평일 20:00) 전용.
+    2026-11-14 사용자 요청: 체크는 '오늘 15:21 매수용'이라 하루가 지나면 무효로 돌린다."""
+    with conn.cursor() as cur:
+        cur.execute("UPDATE reserved_stocks SET updated_at = now(), flag = False WHERE flag = True;")
         return cur.rowcount
 
 
@@ -292,7 +340,11 @@ def merge_daily_interest_stocks(stock: "StockDTO", conn=None) -> int:
             graph_file, market_value, target, find_rule
         )
         VALUES (
-            now(), now(), %s, %s, %s,
+            now(), now(), %s, %s,
+            -- 2026-11-24: 종목명은 호출자가 보낸 값이 아니라 stocks(최신 마스터) 우선.
+            -- 호출 쪽 이름 소스가 낡아 개명 종목(187660 현대ADM 등)이 옛 이름으로 계속 쌓였다.
+            -- stocks에 없을 때만 보낸 값 사용.
+            COALESCE((SELECT stock_name FROM stocks WHERE stock_code = %s), %s),
             %s, %s, %s, %s,
             %s, %s, %s,
             %s, %s, %s, %s
@@ -319,7 +371,7 @@ def merge_daily_interest_stocks(stock: "StockDTO", conn=None) -> int:
         cur.execute(
             sql,
             (
-                stock.nation, stock.stock_code, stock.stock_name, stock.pred_price_change_3d_pct,
+                stock.nation, stock.stock_code, stock.stock_code, stock.stock_name, stock.pred_price_change_3d_pct,
                 stock.yesterday_close, stock.current_price, stock.today_price_change_pct,
                 stock.avg5d_trading_value, stock.current_trading_value,
                 stock.trading_value_change_pct, stock.graph_file, stock.market_value,
@@ -511,13 +563,14 @@ def get_interest_stocks(date: str, endDate: str, mode: str = "normal", rule: str
         params.append(target_value)
 
     elif mode == "low":
-        if rule in ("low_v1", "low_v2"):
+        if rule in ("low_v1", "low_v2", "low_v3"):
             base_sql += "  AND i.target = %s\n"
             params.append(rule)
         else:
             base_sql += "  AND i.target LIKE 'low%%'\n"
+        # low_v3(급락일 종가매수)는 당일 하락 종목이라 +3.3% 조건을 빼야 보인다
         base_sql += """
-          AND i.today_price_change_pct::numeric > 3.3
+          AND (i.target = 'low_v3' OR i.today_price_change_pct::numeric > 3.3)
         ORDER BY i.created_at::date, i.today_price_change_pct::numeric DESC
         """
 
@@ -529,6 +582,43 @@ def get_interest_stocks(date: str, endDate: str, mode: str = "normal", rule: str
         rows = cur.fetchall()
 
     return rows
+
+
+# 실시간·저점매수 탭 달력 옆 ◀ ▶(2026-11-29): get_interest_stocks 와 같은 조건으로 데이터가 있는 날짜만.
+# 조건을 바꾸면 위 get_interest_stocks 와 같이 맞춰야 한다(안 그러면 이동한 날짜가 빈 화면이 된다).
+@db_transaction
+def get_interest_stock_dates(mode: str = "normal", rule: str = None,
+                             target_value: str = 'interest', conn=None):
+    sql = """
+    SELECT DISTINCT to_char(i.created_at::date, 'YYYYMMDD') AS d
+    FROM interest_stocks i
+    JOIN stocks s ON i.stock_code = s.stock_code
+    WHERE s.flag = TRUE
+    """
+    params = []
+    if mode == "normal":
+        if target_value not in ('interest', 'interest_v2'):
+            raise ValueError(f'지원하지 않는 target_value: {target_value}')
+        sql += """
+      AND i.today_price_change_pct::float >= 4
+      AND i.current_trading_value::numeric > 5_000_000_000
+      AND i.target = %s
+        """
+        params.append(target_value)
+    elif mode == "low":
+        if rule in ("low_v1", "low_v2", "low_v3"):
+            sql += "  AND i.target = %s\n"
+            params.append(rule)
+        else:
+            sql += "  AND i.target LIKE 'low%%'\n"
+        sql += "  AND (i.target = 'low_v3' OR i.today_price_change_pct::numeric > 3.3)\n"
+    else:
+        raise ValueError(f"Invalid mode: {mode}")
+    sql += "ORDER BY d"
+
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        return [r[0] for r in cur.fetchall()]
 
 
 # 즐겨찾기 종목별 interest_stocks 최신(마지막) 1건만 반환.
@@ -897,6 +987,7 @@ def get_today_low_stocks(conn=None):
     select id, updated_at, nation, stock_code, stock_name, target 
     from interest_stocks 
     where target like 'low%%'
+      and target <> 'low_v3'   -- v3는 15:20 1회 확정 목록(재갱신 없음)이라 이탈 판정에서 제외
       and created_at::date = now()::date
       and updated_at <= now() - interval '15 minutes'
     """

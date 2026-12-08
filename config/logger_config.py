@@ -30,6 +30,7 @@ NO_LOGS_URLS = ["/static/", "/service-worker.js", "/favicon.ico",
                 "update-session-time", "apple-touch-icon",
                 "/func/last-read-chat-id?username",
                 "/func/heartbeat",
+
                 # [video]
                 # "video-player",
                 "dir=refine", "dir=image", "dir=move", "?dir=1", "?dir=2", "?dir=3", "?dir=4", "?dir=5", "?dir=7",
@@ -39,9 +40,10 @@ NO_LOGS_URLS = ["/static/", "/service-worker.js", "/favicon.ico",
                 "/delete-images",
                 "/image/move-image",
                 "/image/stock-graphs/interest", "/image/stock-graphs/kospil",
+                "/image/motion-flags",
 
                 # [stock]
-                "/stocks/progress", "/stocks/info", "/stocks/overview", "/stocks/amount", "/stocks/company",
+                "/stocks/progress", "/stocks/info", "/stocks/quotes", "/stocks/overview", "/stocks/amount", "/stocks/company",
                 "/stocks/interest/insert", # 관심 종목 insert
                 "/stocks/interest/graph", '/stocks/low/graph',
                 "/stocks/kiwoom/holdings", "/stocks/kiwoom/history",
@@ -53,9 +55,13 @@ NO_LOGS_URLS = ["/static/", "/service-worker.js", "/favicon.ico",
                 "/stocks/viewed",
                 "/stocks/reserved",
                 "/stocks/favorite",
+                "/stocks/interest/data/picks",
 
                 # [scrap]
                 "/func/scrap-posts",
+
+                # [audio]
+                "/audio/jobs",
 
                 "Client disconnected while serving", "Invalid HTTP version", "Bad request version",
                 ]

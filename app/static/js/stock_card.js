@@ -152,6 +152,18 @@ function fastScrollTo(el, left, duration = 60) {
 }
 
 
+// 2026-11-29: 그래프 이미지 URL. 저점매수 그래프는 F:\5below20(/kospil/), 관심종목 그래프는
+// F:\interest_stocks\{년}\{월}\{일}(/interest/)에 있다. 즐겨찾기는 종목의 '최신 행'을 보여주는데 그게 저점 행이면
+// /interest/에서 찾다가 404가 났다(115180 큐리언트: 최신 행 low_v2 '20261127_(19시 56분)_큐리언트_115180.webp').
+// target이 없으면(집계 쿼리) 파일명 형식으로 판정: 저점 'YYYYMMDD_(..', 관심 'YYYYMMDD 이름 [코드].webp'.
+function stockGraphSrc(r) {
+    const file = String(r.graph_file ?? "");
+    const t = String(r.target ?? "");
+    const isLow = t ? (t.startsWith("low") || t.endsWith("_low")) : /^\d{8}_\(/.test(file);
+    return `https://chickchick.kr/image/stock-graphs/${isLow ? "kospil" : "interest"}/${encodeURIComponent(file)}`;
+}
+
+
 // ---------- 메인 ----------
 function renderTradingCardHtml(track, rows) {
     if (!track) return;
@@ -171,9 +183,8 @@ function renderTradingCardHtml(track, rows) {
         const pChg = toFloat(r.today_price_change_pct) ?? 0;
 
         const hasImg = !!r.graph_file;
-        const encoded_url = encodeURIComponent(String(r.graph_file ?? ""));
         const imgHtml = hasImg
-            ? `<img class="preview" loading="lazy" src="https://chickchick.kr/image/stock-graphs/interest/${encoded_url}" alt="미리보기" />`
+            ? `<img class="preview" loading="lazy" src="${stockGraphSrc(r)}" alt="미리보기" />`
             : `<span class="hint">그래프 없음</span>`;
 
         return `
@@ -248,9 +259,8 @@ function renderSummaryCardHtml(track, rows) {
         const formatted_date2 = fmtDate(d2);
 
         const hasImg = !!r.graph_file;
-        const encoded_url = encodeURIComponent(String(r.graph_file ?? ""));
         const imgHtml = hasImg
-            ? `<img class="preview" loading="lazy" src="https://chickchick.kr/image/stock-graphs/interest/${encoded_url}" alt="미리보기" />`
+            ? `<img class="preview" loading="lazy" src="${stockGraphSrc(r)}" alt="미리보기" />`
             : `<span class="hint">그래프 없음</span>`;
 
         return `
@@ -325,9 +335,8 @@ function renderFavoriteCardHtml(track, rows) {
         const formatted_date2 = fmtDate(d2);
 
         const hasImg = !!r.graph_file;
-        const encoded_url = encodeURIComponent(String(r.graph_file ?? ""));
         const imgHtml = hasImg
-            ? `<img class="preview" loading="lazy" src="https://chickchick.kr/image/stock-graphs/interest/${encoded_url}" alt="미리보기" />`
+            ? `<img class="preview" loading="lazy" src="${stockGraphSrc(r)}" alt="미리보기" />`
             : `<span class="hint">그래프 없음</span>`;
 
         return `
@@ -701,6 +710,12 @@ function renderTradingCards(rows, section, tableName) {
         btnL.disabled = idx <= 0;
         btnR.disabled = idx >= rows.length - 1;
 
+        // 즐겨찾기 탭: 헤더의 'N건'을 '현재 / 전체건'으로 보여준다
+        if (tableName === 'table-favorite' && countEl) {
+            const cur = Math.min(rows.length, Math.max(0, idx) + 1);
+            countEl.textContent = `${cur} / ${rows.length}건`;
+        }
+
         leftCarouselBtn = btnL;
         rightCarouselBtn = btnR;
 
@@ -848,6 +863,17 @@ setTimeout(()=>{
         });
 
         document.addEventListener('keydown', function(event) {
+            // 추천종목 탭(2026-11-29): ← → = 달력 옆 ◀ ▶(데이터 있는 이전/다음 날짜). 캐러셀이 없는 탭이다.
+            // 입력칸(달력·검색 등)에서 누른 방향키는 그 칸의 원래 동작(커서·날짜 자리 이동)을 살린다.
+            if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && getActiveTabTarget() === '#tab-picks') {
+                const tag = event.target && event.target.tagName;
+                if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                event.preventDefault();   // #tabSelect 에 포커스가 있어도 탭이 바뀌지 않게
+                const btn = document.getElementById(event.key === 'ArrowLeft' ? 'picksDatePrev' : 'picksDateNext');
+                if (btn && !btn.disabled) btn.click();
+                return;
+            }
             switch (event.key) {
                 case 'ArrowLeft':
                     // preventDefault 없으면 포커스가 #tabSelect(드롭다운) 등 폼 요소에 있을 때
@@ -931,6 +957,8 @@ function renderButton(btn) {
     btn.innerHTML = getIconSVG(shape, favorited);
     btn.setAttribute("aria-pressed", String(favorited));
     btn.setAttribute("aria-label", favorited ? "즐겨찾기 해제" : "즐겨찾기 추가");
+    // 마우스를 올리면 지금 누르면 무엇을 하는지 보여준다(2026-11-29, 추천종목 '관리' 칸 요청 — 카드 화면도 같이)
+    btn.title = favorited ? "즐겨찾기 해제" : "즐겨찾기 추가";
 }
 
 async function requestToggleFavorite({ stockCode }) {
@@ -965,6 +993,7 @@ function renderReserveButton(btn) {
     btn.innerHTML = getReserveIconSVG(reserved);
     btn.setAttribute("aria-pressed", String(reserved));
     btn.setAttribute("aria-label", reserved ? "자동매수 대상 해제" : "자동매수 대상 추가");
+    btn.title = reserved ? "자동매수 대상 해제" : "자동매수 대상 추가";
     btn.classList.toggle("is-reserved", reserved);
 }
 

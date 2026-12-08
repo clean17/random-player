@@ -5,11 +5,31 @@ let videoLeft ;
 let videoRight ;
 let player;
 let currentVideo = '';
-const previousVideos = []
+// 재생 이력(2026-11-29): 이번 화면에서 재생한 영상을 순서대로 담고, historyIndex 가 지금 보는 위치다.
+// Next/Prev 는 이력 안에서 앞뒤로 움직이고, 끝(Next)·처음(Prev)을 넘어가면 서버 목록에서 새로 뽑아
+// 뒤(push)·앞(unshift)에 붙인다. 예) Next 9번 → 10개, 거기서 Prev 11번 → 앞에 2개가 붙어 12개.
+// 삭제하면 이력에서도 뺀다.
+const playHistory = [];
+let historyIndex = -1;
 const controls = document.querySelector('#controls');
 const topDiv = document.querySelector('.top-bar');
-const syncMessage = document.getElementById('sync-message');
-const volumeMessage = document.getElementById('volume-message');
+// 좌상단 상태 표시(볼륨·싱크·A-B 반복·위치 이동)는 showOsd() 하나로(2026-11-29).
+// 즐겨찾기 on/off 같은 알림은 프로젝트 공통 토스트 showDebugToast(common.js)를 쓴다.
+const osdMessage = document.getElementById('osd-message');
+function showOsd(text) {
+    if (!osdMessage) return;
+    osdMessage.textContent = text;
+    osdMessage.style.display = 'block';
+    clearTimeout(osdMessage.hideTimeout);
+    osdMessage.hideTimeout = setTimeout(function() { osdMessage.style.display = 'none'; }, 2000);
+}
+// 초 → m:ss.s (1시간 넘으면 h:mm:ss)
+function fmtTime(t) {
+    t = Math.max(0, t || 0);
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    const ss = (s < 10 ? '0' : '') + (h ? Math.floor(s) : s.toFixed(1));
+    return h ? h + ':' + (m < 10 ? '0' : '') + m + ':' + ss : m + ':' + ss;
+}
 const filenameDisplay = document.getElementById('video-filename');
 const videoCountEl = document.getElementById('videoCount');
 let totalVideoCount = null; // 디렉터리 내 전체 영상 개수 (목록을 새로 받아올 때마다 갱신, 삭제 시 즉시 -1)
@@ -43,6 +63,15 @@ const likeFilterSelect = document.getElementById('likeFilterSelect');
 let likedVideosSet = new Set(); // 현재 dir에서 하트한 영상 파일명 집합 (서버에서 한 번에 불러와 캐시)
 let likeFilterMode = 'unliked'; // 'unliked' | 'liked' — Next가 어느 목록에서 뽑을지
 let isFetchingVideoList = false; // 목록이 빈 상태에서 PageDown을 연타하면 axios.get이 중복으로 나가는 것을 막는 가드
+// 검색(2026-11-16): ?q=검색어 — 경로에 검색어(공백으로 나눈 단어 모두)가 들어간 영상만 순회한다. 검색창과 주소가 같이 바뀐다
+const videoSearchForm = document.getElementById('videoSearchForm');
+const videoSearchInput = document.getElementById('videoSearchInput');
+let searchQuery = (new URLSearchParams(location.search).get('q') || '').trim();
+// 목록 드롭다운(2026-11-16): 서버에서 받은 이번 목록 전체(순회하며 줄어드는 fetchVideoArr 와 별개, 이름순)
+let listedVideos = [];
+const videoListToggle = document.getElementById('videoListToggle');
+const videoListPanel = document.getElementById('videoListPanel');
+const videoListItems = document.getElementById('videoListItems');
 
 /************************************************************************/
 /******************************   Common   ******************************/
@@ -66,7 +95,7 @@ function setVideoOptions(vodUrl, videoFileType) {
             remainingTimeDisplay: true, // 남은 시간 표시
             progressControl: true // 재생 진행바
         },
-        inactivityTimeout: 3000,
+        inactivityTimeout: 4000, // 우리 버튼 숨김(hideControls 4초)과 맞춘다
     };
     return videoOptions;
 }
@@ -199,58 +228,181 @@ function resetLoop() {
 /*************************   Video Function   ***************************/
 /************************************************************************/
 
-function selectVideoFromArr(videos, randomIndex) {
+// 영상 전환 공통 처리 — 이력 이동·서버에서 새로 뽑기·목록 선택 모두 여기로 온다
+function playRel(rel) {
     flushSyncOffsetPost(); // 다음 영상으로 넘어가기 전, 디바운스 중이던 이전 영상의 싱크 값을 즉시 저장
     scheduleLikeFlush();   // 방금 하트한 영상이 있으면, 스트림이 닫힌 뒤 like 폴더로 옮기게 한다
-    currentVideo = videos[randomIndex]
-    fetchVideoArr.splice(randomIndex, 1); // randomIndex에서 1개 제거
-    // console.log('currentVideo', currentVideo)
-
-    const previousVideo = previousVideos.slice(-1)[0]
-    if (currentVideo === previousVideo && videos.length > 1) {
-        // videos.length가 1이면 대체할 다른 인덱스가 없다 — videos[1]이 undefined가 되어
-        // currentVideo가 undefined로 빠지고 이후 makeGetUrl(undefined)가 ".../videos/undefined"
-        // 같은 깨진 URL을 만드는 원인이었다(PageDown을 빠르게 연타해 목록이 거의 소진됐을 때 재현).
-        currentVideo = videos[randomIndex === 0 ? 1 : 0]
-    }
-
+    currentVideo = rel;
     applySavedSyncOffset(); // 이 영상에 저장된 싱크 값이 있으면 불러오고, 없으면 기본값 0
     updateHeartButton();
-    const videoUrl = makeGetUrl(currentVideo);
-    // console.log('videoUrl', videoUrl)
-    scheduleVideoPlayback(videoUrl)
+    scheduleVideoPlayback(makeGetUrl(currentVideo));
+}
+
+// 서버 목록(fetchVideoArr)에서 하나를 무작위로 빼서 재생하고 이력 끝(Next)/앞(Prev)에 붙인다
+function selectVideoFromArr(goPrev) {
+    let idx = Math.floor(Math.random() * fetchVideoArr.length);
+    if (fetchVideoArr[idx] === currentVideo && fetchVideoArr.length > 1) {
+        idx = idx === 0 ? 1 : 0; // 방금 보던 영상이 또 뽑히면 다른 걸로
+    }
+    const rel = fetchVideoArr.splice(idx, 1)[0];
+    if (goPrev) {
+        playHistory.unshift(rel);
+        historyIndex = 0;
+    } else {
+        playHistory.push(rel);
+        historyIndex = playHistory.length - 1;
+    }
+    playRel(rel);
+}
+
+// 이력에서 rel 을 모두 뺀다(삭제용). 지금 위치보다 앞에서 빠진 만큼 historyIndex 도 당긴다
+function removeFromHistory(rel) {
+    for (let i = playHistory.length - 1; i >= 0; i--) {
+        if (playHistory[i] !== rel) continue;
+        playHistory.splice(i, 1);
+        if (i <= historyIndex) historyIndex--;
+    }
+    if (historyIndex < -1) historyIndex = -1;
+}
+
+// 검색어·필터가 바뀌면 앞으로 갈 이력(이전 조건으로 뽑은 것)은 버린다 — 지나온 이력은 Prev 용으로 남긴다
+function truncateForwardHistory() {
+    playHistory.length = historyIndex + 1;
 }
 
 function updateVideoCountDisplay() {
-    if (videoCountEl) videoCountEl.textContent = totalVideoCount === null ? '' : `총 ${totalVideoCount}개`;
+    if (videoCountEl) videoCountEl.textContent = totalVideoCount === null ? ''
+        : (searchQuery ? `'${searchQuery}' ${totalVideoCount}개` : `총 ${totalVideoCount}개`);
 }
 
-function getVideo() {
+// ── 목록 드롭다운 ─────────────────────────────────────────────────────────────
+function isVideoListOpen() { return !!videoListPanel && !videoListPanel.hidden; }
+function renderVideoList() {
+    if (!videoListItems) return;
+    videoListItems.innerHTML = '';
+    if (!listedVideos.length) {
+        const li = document.createElement('li');
+        li.className = 'empty';
+        li.textContent = '목록이 비어 있습니다';
+        videoListItems.appendChild(li);
+        return;
+    }
+    const remaining = new Set(fetchVideoArr);
+    const frag = document.createDocumentFragment();
+    let currentLi = null;
+    listedVideos.forEach(function(rel) {
+        const li = document.createElement('li');
+        li.dataset.rel = rel;
+        const cut = rel.lastIndexOf('/');
+        const folder = cut > 0 ? rel.slice(0, cut).replace(/^\.\/?/, '') : '';
+        li.textContent = rel.slice(cut + 1);
+        if (folder) {
+            const d = document.createElement('span');
+            d.className = 'dir';
+            d.textContent = folder;
+            li.appendChild(d);
+        }
+        if (rel === currentVideo) { li.classList.add('current'); currentLi = li; }
+        else if (!remaining.has(rel)) li.classList.add('played');
+        frag.appendChild(li);
+    });
+    videoListItems.appendChild(frag);
+    if (currentLi) currentLi.scrollIntoView({block: 'center'});
+}
+function setVideoListOpen(on) {
+    if (!videoListPanel) return;
+    videoListPanel.hidden = !on;
+    videoListToggle?.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on) renderVideoList();
+}
+// 목록에서 고른 영상을 바로 재생한다 — Next(selectVideoFromArr)와 같은 처리, 이번 순회 목록에서도 뺀다
+// 이력에는 지금 위치 바로 다음에 끼워 넣는다(Prev 하면 보던 영상으로 돌아간다)
+function playVideoFromList(rel) {
+    if (!rel) return;
+    resetLoop();
+    const idx = fetchVideoArr.indexOf(rel);
+    if (idx !== -1) fetchVideoArr.splice(idx, 1);
+    historyIndex++;
+    playHistory.splice(historyIndex, 0, rel);
+    playRel(rel);
+}
+videoListToggle?.addEventListener('click', function(e) {
+    e.stopPropagation();
+    setVideoListOpen(!isVideoListOpen());
+});
+videoListItems?.addEventListener('click', function(e) {
+    e.stopPropagation();
+    const li = e.target.closest('li[data-rel]');
+    if (!li) return;
+    setVideoListOpen(false);
+    playVideoFromList(li.dataset.rel);
+});
+
+// 검색어를 바꾸면 주소(?q=)도 같이 바꾸고(새로고침·공유해도 유지) 목록을 새로 받는다. 빈 값이면 전체로 돌아간다
+function applySearch(q) {
+    q = (q || '').trim();
+    videoSearchForm?.classList.toggle('active', !!q);
+    if (videoSearchInput && videoSearchInput.value !== q) videoSearchInput.value = q;
+    if (q === searchQuery && fetchVideoArr.length) return;
+    searchQuery = q;
+    const url = new URL(location.href);
+    if (q) url.searchParams.set('q', q); else url.searchParams.delete('q');
+    history.replaceState(null, '', url);
+    fetchVideoArr = [];
+    truncateForwardHistory();
+    currentVideo = '';
+    getVideo();
+}
+videoSearchForm?.addEventListener('submit', function(e) {
+    e.preventDefault();
+    applySearch(videoSearchInput.value);
+    videoSearchInput.blur();   // 키보드 단축키(→, PageDown 등)가 다시 영상에 먹도록
+});
+// 검색창의 x(지우기) 버튼 — type=search 는 지우면 'search' 이벤트가 온다
+videoSearchInput?.addEventListener('search', function() { if (!videoSearchInput.value) applySearch(''); });
+
+// 검색창은 우하단 버튼 그룹(⋯ 로 펼침) 안에 있다(2026-11-16). 입력 중 Esc = 입력칸에서 빠져나오기(단축키 다시 사용)
+videoSearchInput?.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') { e.preventDefault(); videoSearchInput.blur(); }
+});
+
+// direction: 'prev' 면 이전, 그 외(버튼 클릭·ended 이벤트 객체 등)는 다음
+function getVideo(direction) {
+    const goPrev = direction === 'prev';
     document.querySelectorAll('canvas').forEach(elem => elem.remove());
     resetLoop();
+    // 이력 안에 갈 곳이 있으면 서버를 거치지 않고 그 영상을 다시 튼다
+    const target = goPrev ? historyIndex - 1 : historyIndex + 1;
+    if (target >= 0 && target < playHistory.length) {
+        historyIndex = target;
+        playRel(playHistory[target]);
+        return;
+    }
     if (fetchVideoArr.length === 0) {
         if (isFetchingVideoList) return; // 이전 목록 요청이 아직 안 끝났으면 PageDown 연타로 중복 요청을 쏘지 않는다
         isFetchingVideoList = true;
-        const likedParam = likeFilterMode === 'liked' ? 'true' : 'false';
-        axios.get(`/video/videos?dir=${dir}&liked=${likedParam}`)
+        // 검색 중에는 즐겨찾기 여부를 무시하고(liked 파라미터 생략 = 전체) like 폴더 포함 전부 대상으로 한다
+        const likedParam = searchQuery ? undefined : (likeFilterMode === 'liked' ? 'true' : 'false');
+        axios.get('/video/videos', {params: {dir: dir, liked: likedParam, q: searchQuery || undefined}})
             .then(response => {
                 let videos = response.data;
+                listedVideos = [...videos].sort((a, b) => a.localeCompare(b));
+                if (isVideoListOpen()) renderVideoList();
                 if (videos.length > 0) {
                     fetchVideoArr = [...videos];
                     totalVideoCount = videos.length;
                     updateVideoCountDisplay();
-                    const randomIndex = Math.floor(Math.random() * fetchVideoArr.length);
-                    selectVideoFromArr(fetchVideoArr, randomIndex);
+                    selectVideoFromArr(goPrev);
                 } else {
                     totalVideoCount = 0;
                     updateVideoCountDisplay();
-                    alert(likeFilterMode === 'liked' ? '하트한 영상이 없습니다' : '안누른 영상이 없습니다');
+                    const what = likeFilterMode === 'liked' ? '하트한 영상' : '안누른 영상';
+                    alert(searchQuery ? `'${searchQuery}'이(가) 들어간 영상이 없습니다` : `${what}이 없습니다`);
                 }
             })
             .finally(() => { isFetchingVideoList = false; });
     } else {
-        const randomIndex = Math.floor(Math.random() * fetchVideoArr.length);
-        selectVideoFromArr(fetchVideoArr, randomIndex);
+        selectVideoFromArr(goPrev);
     }
 }
 
@@ -352,13 +504,42 @@ function armPlaybackStallWatchdog(expectedVideo, videoUrl) {
         if (frameSeen) return; // 실제 프레임이 제출됐으면 정상 — 아무 것도 안 함
         if (currentVideo !== expectedVideo) return; // 그새 다른 영상으로 넘어갔으면 무시
         if (!player || player.isDisposed()) return;
-        playNative(videoUrl, false); // 이미 startVjsFastPath에서 pushVideoArr 했으니 다시 push하지 않음
+        playNative(videoUrl);
     }, PLAYBACK_STALL_TIMEOUT_MS);
+}
+
+// play() 실패를 조용히 삼키지 않고 콘솔에 남긴다. PageDown 후 0초에서 멈춰 있고 Space를 누르면
+// 바로 재생되던 현상 — 데이터는 다 받아졌는데 play() 프라미스만 거부된 상태였다(에러를
+// .catch(() => {})로 버려서 원인이 안 보였음). AbortError(재생 요청이 새 load/src 교체에 끊김)는
+// 재생 가능해지는 시점(canplay)에 같은 영상이고 아직 멈춰 있으면 한 번만 다시 play()한다.
+function playVjsLogged(vjsPlayer, label) {
+    const expectedVideo = currentVideo;
+    let promise;
+    try {
+        promise = vjsPlayer.play();
+    } catch (e) {
+        console.warn('[play]', label, e && e.name, e && e.message, expectedVideo);
+        return;
+    }
+    if (!promise || typeof promise.catch !== 'function') return;
+    promise.catch(function(e) {
+        console.warn('[play]', label, e && e.name, e && e.message, expectedVideo);
+        if (!e || e.name !== 'AbortError') return;
+        if (vjsPlayer.isDisposed()) return;
+        vjsPlayer.one('canplay', function() {
+            if (vjsPlayer.isDisposed() || currentVideo !== expectedVideo || !vjsPlayer.paused()) return;
+            const retry = vjsPlayer.play();
+            if (retry && typeof retry.catch === 'function') {
+                retry.catch(function(e2) {
+                    console.warn('[play] retry', label, e2 && e2.name, e2 && e2.message, expectedVideo);
+                });
+            }
+        });
+    });
 }
 
 function startVjsFastPath(videoUrl) {
     mimeType = currentVideo.split('.').pop() === 'ts' ? 'video/mp2t' : 'video/mp4';
-    pushVideoArr(currentVideo);
     // player.currentSrc()는 절대 URL로 바뀌어 원본 문자열과 안 맞으므로, 식별자로는
     // currentVideo를 그대로 스냅샷해 이후 콜백들에서 그 사이 다른 영상으로 넘어갔는지 확인한다.
     const expectedVideo = currentVideo;
@@ -370,7 +551,7 @@ function startVjsFastPath(videoUrl) {
     player.load();
     player.volume(previousVolume);
     player.loop(isLooping);
-    player.play().catch(() => {});
+    playVjsLogged(player, 'fastPath');
     showControls(); // 새 영상 시작 시 컨트롤을 즉시 노출 (삭제 후 등 재사용 경로 대비)
 
     // fast path는 delayAudio()를 다시 안 타므로, 이 영상에 저장된 싱크 오프셋이 있는데
@@ -394,7 +575,7 @@ function startVjsFastPath(videoUrl) {
             // 'videoWidth')" 에러를 던진다. 디스패치가 끝난 다음 틱으로 미뤄서 피한다.
             setTimeout(function() {
                 if (currentVideo !== expectedVideo) return;
-                playNative(videoUrl, false); // 이미 위에서 pushVideoArr 했으니 다시 push하지 않음
+                playNative(videoUrl);
             }, 0);
         }
     });
@@ -403,7 +584,7 @@ function startVjsFastPath(videoUrl) {
 // PageDown/PageUp을 아주 빠르게(초당 여러 번) 연타하면 매 press마다 probe+실제 디코드 세션을
 // 새로 여는데, 20~30회 정도 몰아치면 윈도우 하드웨어 비디오 디코더가 못 버티고 화면만 까맣게
 // 굳는 경우가 있었다(소리는 정상 재생 — 다음/이전 영상으로 바꿔도 안 풀림, 즉 특정 영상이 아니라
-// 디코더 세션 자체가 맛이 간 상태). 목록 위치(currentVideo/previousVideos 등)는 매 press마다
+// 디코더 세션 자체가 맛이 간 상태). 목록 위치(currentVideo/playHistory 등)는 매 press마다
 // 그대로 즉시 갱신하되, 실제 재생(디코드 세션 생성)만 최소 간격으로 묶어서 연타 중 나온 디코드
 // 세션 생성 횟수 자체를 줄인다 — 한 번 눌렀을 때는 지연 없이 바로 재생되고, 연타 중에는 마지막
 // 요청만 반영된다(중간 요청들은 어차피 화면에 보일 새도 없이 다음 요청으로 덮였을 것들이다).
@@ -446,7 +627,7 @@ function playVideo(videoUrl) {
         probeVideoIsVerticalSplit(videoUrl, function(isVerticalSplit) {
             if (currentVideo !== expectedVideo) return; // probe 도중 다른 영상으로 넘어갔으면 무시
             if (isVerticalSplit) {
-                playNative(videoUrl, true); // video.js는 건드리지 않고 바로 네이티브+3분할로
+                playNative(videoUrl); // video.js는 건드리지 않고 바로 네이티브+3분할로
             } else {
                 startVjsFastPath(videoUrl);
             }
@@ -454,17 +635,14 @@ function playVideo(videoUrl) {
         return;
     }
 
-    playNative(videoUrl, true);
+    playNative(videoUrl);
 }
 
-function playNative(videoUrl, shouldPush) {
+function playNative(videoUrl) {
     initVideoSrc();
     initVideoElem();
     if (videoSource) {
         videoSource.src = videoUrl;
-    }
-    if (shouldPush) {
-        pushVideoArr(currentVideo);
     }
     if (videoPlayer) {
         videoPlayer.volume = previousVolume;
@@ -650,7 +828,7 @@ function changeVideo() {
     player.load();
     player.volume(previousVolume);
     player.loop(isLooping);
-    player.play().catch(() => {});
+    playVjsLogged(player, 'changeVideo');
     showControls(); // 새 영상 시작 시 컨트롤을 즉시 노출 (모바일에서 play 이벤트 누락 대비)
     const readyPlayer = player;
     readyPlayer.ready(function() {
@@ -708,24 +886,36 @@ function onPlayerEnded() {
     }
 }
 
-function delVideo() {
+// 2026-11-29: confirm() → showConfirmDialog(common.js). 브라우저 confirm()은 띄우는 순간 전체화면을
+// 강제로 풀어서, 화면 안 확인창으로 바꿨다(Enter=확인, Esc=취소 — 전체화면 동안 Esc 는 enableFullscreenEscLock() 으로 페이지가 받아 확인창만 닫힌다).
+async function delVideo() {
     if (currentVideo) {
         const deletedVideo = currentVideo; // currentVideo는 아래에서 다음 영상으로 바뀌므로 미리 캡처
-        if (confirm(`Delete \r\n ${deletedVideo} ?`)) {
-            keepFullscreenOnDelete = isFullscreen();
-            clearTimeout(keepFullscreenTimer);
-            keepFullscreenTimer = setTimeout(function() { keepFullscreenOnDelete = false; }, 4000);
-            cancelSyncOffsetPost(); // 삭제될 영상이라 디바운스 중이던 값은 보낼 필요 없음 (아래서 0으로 정리함)
-            initVideoSrc() // 삭제하려는 파일이 사용중이면 접근이 안된다 (서버에서 스트림 중이므로 삭제가 안된다)
+        if (await showConfirmDialog(`Delete\n${deletedVideo} ?`, {danger: true})) {
+            // confirm()과 달리 확인창이 떠 있어도 재생은 계속되므로, 그 사이 영상이 끝나 다음으로
+            // 넘어갔을 수 있다 — 그땐 지금 보는 영상은 건드리지 않고 삭제 요청만 보낸다
+            const stillCurrent = currentVideo === deletedVideo;
+            // 재생 이력에서도 뺀다 — 지금 보던 영상이면 위치가 하나 당겨져서, 아래 getVideo()가
+            // 이력상 다음 영상(없으면 서버에서 새로)을 튼다
+            removeFromHistory(deletedVideo);
+            if (stillCurrent) {
+                keepFullscreenOnDelete = isFullscreen();
+                clearTimeout(keepFullscreenTimer);
+                keepFullscreenTimer = setTimeout(function() { keepFullscreenOnDelete = false; }, 4000);
+                cancelSyncOffsetPost(); // 삭제될 영상이라 디바운스 중이던 값은 보낼 필요 없음 (아래서 0으로 정리함)
+                initVideoSrc() // 삭제하려는 파일이 사용중이면 접근이 안된다 (서버에서 스트림 중이므로 삭제가 안된다)
+            }
 
             // 삭제 응답을 기다리지 않고 바로 다음 영상을 불러온다 — 삭제 자체는 백그라운드에서 처리
             if (totalVideoCount !== null) {
                 totalVideoCount = Math.max(0, totalVideoCount - 1);
                 updateVideoCountDisplay();
             }
-            currentVideo = '';
-            updateHeartButton();
-            getVideo();
+            if (stillCurrent) {
+                currentVideo = '';
+                updateHeartButton();
+                getVideo();
+            }
 
             axios.post(`/video/delete/${encodeURIComponent(deletedVideo)}?dir=${dir}`)
                 .then(response => {
@@ -733,6 +923,8 @@ function delVideo() {
                         delete videoSyncOffsetsMap[deletedVideo]; // 삭제된 영상의 싱크 값도 같이 정리
                         axios.post('/video/sync-offset', {dir: dir, filename: deletedVideo, offset: 0}).catch(() => {});
                         likedVideosSet.delete(deletedVideo); // 서버에서도 delete 라우트가 같이 정리한다
+                        listedVideos = listedVideos.filter(v => v !== deletedVideo);
+                        if (isVideoListOpen()) renderVideoList();
                     } else {
                         alert('Failed to delete video');
                         if (totalVideoCount !== null) { // 실제로는 안 지워졌으니 낙관적으로 줄인 카운트를 되돌림
@@ -751,13 +943,6 @@ function delVideo() {
     }
 }
 
-function pushVideoArr(url) {
-    if (previousVideos.length > 1) {
-        previousVideos.shift();
-    }
-    previousVideos.push(url)
-}
-
 /************************************************************************/
 /***************************   Key Event   ******************************/
 /************************************************************************/
@@ -765,15 +950,17 @@ function pushVideoArr(url) {
 const hideControls = () => {
     clearTimeout(hideControlsTimeout);
     hideControlsTimeout = setTimeout(() => {
+        // 검색어 입력 중·목록을 펼쳐 둔 동안엔 숨기지 않는다
+        if (document.activeElement === videoSearchInput || isVideoListOpen()) { hideControls(); return; }
         controls.style.display = 'none';
         topDiv.style.display = 'none';
         // filenameDisplay는 항상 보이도록 둔다 — 이걸 숨겼을 때 전체화면에서 3분할 좌우
-        // 영상이 같이 사라지는 문제가 생겨서 되돌림.
+        // 영상이 같이 사라지는 문제가 생겨서 되돌림. (2026-11-16 숨겨 봤다가 사용자 요청으로 다시 항상 표시)
         videoContainer.style.cursor = 'none';
         // 네이티브 <video controls> 바의 자동숨김을 브라우저에 맡기지 않고 직접 제어한다
         // (영상 교체 후 브라우저 자체 유휴 타이머가 멈춰 계속 떠있던 문제 — video.css 참고).
         if (videoPlayer) videoPlayer.classList.add('controls-idle');
-    }, 3000);
+    }, 4000);   // 2026-11-16: 3초 → 4초
 };
 
 const showControls = () => {
@@ -783,6 +970,30 @@ const showControls = () => {
     if (videoPlayer) videoPlayer.classList.remove('controls-idle');
     hideControls();
 };
+
+// iOS Safari 는 터치 리스너가 하나도 없으면 버튼에 :active(누르는 동안 색)를 주지 않는다 — 빈 리스너로 켠다(video.css 참고)
+document.addEventListener('touchstart', function() {}, {passive: true});
+
+// 우하단 버튼 그룹 펼치기/접기(2026-11-16). 펼친 상태는 이 브라우저에 기억한다
+(function initControlsToggle() {
+    const btn = document.getElementById('controlsToggle');
+    if (!btn || !controls) return;
+    const KEY = 'videoControlsExpanded';
+    function set(on) {
+        controls.classList.toggle('expanded', on);
+        btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+        btn.title = on ? '버튼 접기' : '버튼 더 보기';
+        try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* 저장 못 해도 동작엔 지장 없음 */ }
+    }
+    let saved = false;
+    try { saved = localStorage.getItem(KEY) === '1'; } catch (e) { /* noop */ }
+    set(saved);
+    btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        set(!controls.classList.contains('expanded'));
+        showControls();   // 누른 직후 4초 타이머를 다시 건다
+    });
+})();
 
 document.getElementById('nextButton')?.removeEventListener('click', getVideo);
 document.getElementById('nextButton')?.addEventListener('click', getVideo);
@@ -797,6 +1008,7 @@ heartButton?.addEventListener('click', function() {
         likedVideosSet.delete(currentVideo);
     }
     updateHeartButton();
+    showDebugToast(newLiked ? '♥ 즐겨찾기 추가' : '♡ 즐겨찾기 해제');
     // 하트 상태가 바뀌면 현재 영상이 지금 보고 있는 필터 목록에서 빠지거나(-1) 다시 들어온다(+1) —
     // 목록을 새로 받아올 때까지 기다리지 않고 카운트에 즉시 반영한다(삭제 경로와 동일한 낙관적 갱신).
     const stillInFilter = (likeFilterMode === 'liked') === newLiked;
@@ -808,6 +1020,7 @@ heartButton?.addEventListener('click', function() {
     hasPendingLikeMove = true;       // 이 영상에서 넘어갈 때 서버에 실제 파일 이동을 시킨다
     axios.post('/video/like', {dir: dir, filename: likedVideo, liked: newLiked})
         .catch(() => { // 저장 실패 — 낙관적으로 바꾼 캐시/카운트를 되돌린다
+            showDebugToast('즐겨찾기 저장 실패 — 원래대로 돌렸어요');
             if (newLiked) likedVideosSet.delete(likedVideo);
             else likedVideosSet.add(likedVideo);
             if (currentVideo === likedVideo) updateHeartButton();
@@ -837,11 +1050,13 @@ function applyLikeMoves(moves) {
     Object.keys(moves).forEach(function(oldRel) {
         const newRel = moves[oldRel];
         if (!newRel || newRel === oldRel) return;
-        for (let i = 0; i < previousVideos.length; i++) {
-            if (previousVideos[i] === oldRel) previousVideos[i] = newRel;
+        for (let i = 0; i < playHistory.length; i++) {
+            if (playHistory[i] === oldRel) playHistory[i] = newRel;
         }
         const idx = fetchVideoArr.indexOf(oldRel);
         if (idx !== -1) fetchVideoArr[idx] = newRel;
+        const li2 = listedVideos.indexOf(oldRel);
+        if (li2 !== -1) listedVideos[li2] = newRel;
         if (currentVideo === oldRel) currentVideo = newRel;
         if (likedVideosSet.delete(oldRel)) likedVideosSet.add(newRel);
         if (videoSyncOffsetsMap[oldRel] !== undefined) {
@@ -875,6 +1090,7 @@ function flushLikeMoves(useBeacon) {
 likeFilterSelect?.addEventListener('change', function() {
     likeFilterMode = likeFilterSelect.value;
     fetchVideoArr = []; // 필터가 바뀌었으니 이전 목록 캐시는 버리고 새로 받아온다
+    truncateForwardHistory();
     currentVideo = '';
     getVideo();
 });
@@ -915,22 +1131,9 @@ function addVideoEvent() {
     }
 }
 
+// Prev: 이력에 이전 영상이 있으면 그걸, 없으면 서버에서 새로 뽑아 이력 맨 앞에 붙인다
 prevButton?.addEventListener('click', function () {
-    let prevVideo = previousVideos.shift();
-
-    if (prevVideo) {
-        flushSyncOffsetPost(); // 다음 영상으로 넘어가기 전, 디바운스 중이던 이전 영상의 싱크 값을 즉시 저장
-        scheduleLikeFlush();
-        const videoFilename = extractFilename(decodeURIComponent(prevVideo));
-        console.log('prevButton', videoFilename);
-        pushVideoArr(currentVideo)
-        currentVideo = prevVideo;
-        applySavedSyncOffset(); // selectVideoFromArr()와 동일하게 이 영상의 저장된 싱크 값을 불러온다
-        updateHeartButton();
-
-        const videoUrl = makeGetUrl(prevVideo)
-        scheduleVideoPlayback(videoUrl)
-    }
+    getVideo('prev');
 });
 
 loopButton?.removeEventListener('click', toggleLoop);
@@ -943,30 +1146,63 @@ function toggleLoop() {
     loopButton.classList.toggle('active', isLooping);
 }
 
-aBtn?.addEventListener('click', function() {
-    isClickAbtn = !isClickAbtn;
-    if (player && !player.isDisposed()) startTime = player.currentTime();
-    if (videoPlayer) startTime = videoPlayer.currentTime;
-    isSectionLooping = isClickAbtn && isClickBbtn
-    aBtn.classList.toggle('active', isClickAbtn);
-    if (isSectionLooping && videoPlayer) {
-        videoPlayer.removeAttribute('controls');
-    } else if (videoPlayer) {
-        videoPlayer.setAttribute('controls', 'controls');
+// A-B 구간 반복(2026-11-29 변경). 예전엔 '['/']'·A/B 버튼이 켜기/끄기 토글이면서 누를 때마다 시각을 덮어써서,
+// ']'를 먼저 누르거나 A 를 다시 잡으려고 '['를 두 번 누르면(꺼짐→뒤에서 켜짐) B 가 A 보다 앞이 돼 두 버튼 불만
+// 켜지고 반복은 안 됐다(반복 조건 endTime > startTime). 이제 키는 항상 '지금 시각을 그 지점으로 지정'이고
+// 해제는 '\'(resetLoop). 버튼은 마우스로 끌 방법이 필요해 켜진 버튼을 누르면 그 지점만 해제한다.
+function loopNow() {
+    if (player && !player.isDisposed()) return player.currentTime();
+    return videoPlayer ? videoPlayer.currentTime : 0;
+}
+const showLoopMessage = showOsd;
+const fmtLoopTime = fmtTime;
+function applyLoopState() {
+    isSectionLooping = isClickAbtn && isClickBbtn && endTime > startTime;
+    aBtn?.classList.toggle('active', isClickAbtn);
+    bBtn?.classList.toggle('active', isClickBbtn);
+    if (videoPlayer) {
+        if (isSectionLooping) videoPlayer.removeAttribute('controls');
+        else videoPlayer.setAttribute('controls', 'controls');
     }
+}
+function setLoopA() {
+    startTime = loopNow();
+    isClickAbtn = true;
+    let msg = 'A ' + fmtLoopTime(startTime);
+    if (isClickBbtn && endTime <= startTime) {   // B 가 새 A 보다 앞이면 그 B 는 쓸 수 없다 — 해제
+        isClickBbtn = false;
+        endTime = 0;
+        msg += ' · B 해제';
+    }
+    applyLoopState();
+    showLoopMessage(msg + (isSectionLooping ? ' ~ B ' + fmtLoopTime(endTime) + ' 반복' : ''));
+}
+function setLoopB() {
+    const t = loopNow();
+    if (isClickAbtn && t <= startTime) {
+        showLoopMessage('B 는 A(' + fmtLoopTime(startTime) + ') 뒤여야 해요');
+        return;
+    }
+    endTime = t;
+    isClickBbtn = true;
+    applyLoopState();
+    showLoopMessage(isSectionLooping
+        ? 'A ' + fmtLoopTime(startTime) + ' ~ B ' + fmtLoopTime(endTime) + ' 반복'
+        : 'B ' + fmtLoopTime(endTime) + ' (A 를 지정하면 반복)');
+}
+function clearLoopPoint(which) {
+    if (which === 'a') { isClickAbtn = false; startTime = 0; }
+    else { isClickBbtn = false; endTime = 0; }
+    applyLoopState();
+    showLoopMessage(which.toUpperCase() + ' 해제');
+}
+
+aBtn?.addEventListener('click', function() {
+    if (isClickAbtn) clearLoopPoint('a'); else setLoopA();
 });
 
 bBtn?.addEventListener('click', function() {
-    isClickBbtn = !isClickBbtn;
-    if (player && !player.isDisposed()) endTime = player.currentTime();
-    if (videoPlayer) endTime = videoPlayer.currentTime;
-    isSectionLooping = isClickAbtn && isClickBbtn
-    bBtn.classList.toggle('active', isClickBbtn);
-    if (isSectionLooping && videoPlayer) {
-        videoPlayer.removeAttribute('controls');
-    } else if (videoPlayer) {
-        videoPlayer.setAttribute('controls', 'controls');
-    }
+    if (isClickBbtn) clearLoopPoint('b'); else setLoopB();
 });
 
 toggleGainBtn?.addEventListener('click', function() {
@@ -977,12 +1213,7 @@ toggleGainBtn?.addEventListener('click', function() {
 });
 
 function showSyncMessage() {
-    syncMessage.textContent = 'Audio Sync Offset: ' + audioOffset.toFixed(2) + 's';
-    syncMessage.style.display = 'block';
-    clearTimeout(syncMessage.hideTimeout);
-    syncMessage.hideTimeout = setTimeout(function() {
-        syncMessage.style.display = 'none';
-    }, 2000); // 2초 후 메시지 숨기기
+    showOsd('Audio Sync Offset: ' + audioOffset.toFixed(2) + 's');
 }
 
 // DelayNode는 "이미 디코딩된 오디오를 늦게 내보내는" 것만 가능해서, 오디오를 원본(네이티브
@@ -1118,20 +1349,12 @@ function applySavedSyncOffset() {
     audioOffset = typeof saved === 'number' ? saved : 0;
 }
 
-function showVolumeMessage(isVideoJS) {
-    if (isVideoJS) {
-        volumeMessage.textContent = 'Volume: ' + Math.round(player.volume() * 100) + '%';
-        previousVolume = player.volume()
-    } else {
-        volumeMessage.textContent = 'Volume: ' + Math.round(videoPlayer.volume * 100) + '%';
-        previousVolume = videoPlayer.volume
-    }
-
-    volumeMessage.style.display = 'block';
-    clearTimeout(volumeMessage.hideTimeout);
-    volumeMessage.hideTimeout = setTimeout(function() {
-        volumeMessage.style.display = 'none';
-    }, 2000); // 2초 후 메시지 숨기기
+function showVolumeMessage() {
+    // 예전엔 인자(isVideoJS)로 경로를 골랐는데 호출부 대부분이 인자 없이 불러 video.js 모드에서도 네이티브
+    // 값을 읽었다 — 지금 플레이어를 직접 확인한다
+    const vol = (player && !player.isDisposed() && isVideoJs()) ? player.volume() : (videoPlayer ? videoPlayer.volume : 0);
+    previousVolume = vol;
+    showOsd('Volume: ' + Math.round(vol * 100) + '%');
 }
 
 function isFullscreen() {
@@ -1171,6 +1394,10 @@ document.addEventListener('fullscreenchange', handleFullscreenChangeDuringDelete
 document.addEventListener('webkitfullscreenchange', handleFullscreenChangeDuringDelete);
 document.addEventListener('mozfullscreenchange', handleFullscreenChangeDuringDelete);
 document.addEventListener('MSFullscreenChange', handleFullscreenChangeDuringDelete);
+
+// 2026-11-29: 전체화면 동안 Esc 를 페이지가 받게 잠가둔다(common.js). 삭제 확인창에서 Esc 로 취소만 하고
+// 전체화면은 유지하기 위해서. 확인창이 없을 땐 아래 키 처리 'Escape' → exitFullscreen() 으로 평소처럼 풀린다.
+enableFullscreenEscLock();
 
 function exitFullscreen() {
     if (document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) {
@@ -1277,6 +1504,7 @@ function syncPlusBigClick() {
 }
 
 function wheelEvent(evnet) {
+    if (videoListPanel && videoListPanel.contains(event.target)) return;   // 목록은 휠로 스크롤(볼륨 조절 안 함)
     if (event.deltaY < 0) {
         adjustVolume(0.1);
     } else {
@@ -1285,6 +1513,11 @@ function wheelEvent(evnet) {
 }
 
 function videoKeyEvent(event) {
+    // 검색창 등에 글자를 칠 때는 영상 단축키(←/→, 스페이스 등)를 쓰지 않는다
+    const tg = event.target;
+    // Esc 는 전체화면 동안 페이지가 잡아두므로(enableFullscreenEscLock) 입력창에 있어도 전체화면 해제는 여기서 한다
+    if (event.key === 'Escape' && isFullscreen()) { exitFullscreen(); return; }
+    if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
     let currentTime, duration;
     let isVideoJS = false;
     const videoPlayer = document.getElementById('videoPlayer');
@@ -1300,42 +1533,23 @@ function videoKeyEvent(event) {
 
     switch(event.key) {
         case 'ArrowRight':
-            if (event.shiftKey) {
-                if (isVideoJS) {
-                    player.currentTime(Math.min(currentTime + 30, duration));
-                } else {
-                    videoPlayer.currentTime = Math.min(currentTime + 30, duration);
-                }
-            } else {
-                if (isVideoJS) {
-                    player.currentTime(Math.min(currentTime + 5, duration));
-                } else {
-                    videoPlayer.currentTime = Math.min(currentTime + 5, duration);
-                }
-            }
+        case 'ArrowLeft': {
+            // ±5초, Shift ±30초(-30/+30 버튼도 Shift+화살표 이벤트를 보낸다). 이동량과 도착 위치를 좌상단에 표시
+            const step = (event.shiftKey ? 30 : 5) * (event.key === 'ArrowRight' ? 1 : -1);
+            const dur = isFinite(duration) ? duration : Infinity;
+            const target = Math.max(0, Math.min((currentTime || 0) + step, dur));
+            if (isVideoJS) player.currentTime(target);
+            else if (videoPlayer) videoPlayer.currentTime = target;
+            const moved = target - (currentTime || 0);
+            showOsd((moved >= 0 ? '+' : '−') + Math.abs(Math.round(moved)) + '초 · ' + fmtTime(target) +
+                    (isFinite(dur) ? ' / ' + fmtTime(dur) : ''));
             break;
-        case 'ArrowLeft':
-            if (event.shiftKey) {
-                if (isVideoJS) {
-                    player.currentTime(Math.max(currentTime - 30, 0));
-                } else {
-                    videoPlayer.currentTime = Math.max(currentTime - 30, 0);
-                }
-            } else {
-                if (isVideoJS) {
-                    player.currentTime(Math.max(currentTime - 5, 0));
-                } else {
-                    videoPlayer.currentTime = Math.max(currentTime - 5, 0);
-                }
-            }
-            break;
+        }
         case 'ArrowUp':
-            adjustVolume(0.1)
-            showVolumeMessage();
+            adjustVolume(0.1);   // 볼륨 표시는 adjustVolume 이 한다
             break;
         case 'ArrowDown':
-            adjustVolume(-0.1)
-            showVolumeMessage(isVideoJS);
+            adjustVolume(-0.1);
             break;
         case 'a':
         case 'A': // Shift+a는 event.key가 대문자 'A'로 들어온다
@@ -1389,17 +1603,19 @@ function videoKeyEvent(event) {
         case 'F11':
             event.preventDefault();
             break;
-        case '[':
+        case '[':   // 항상 지정(토글 아님). 길게 눌러 생기는 반복 입력은 무시
             event.preventDefault();
-            aBtn.click();
+            if (!event.repeat && aBtn) setLoopA();
             break;
         case ']':
             event.preventDefault();
-            bBtn.click();
+            if (!event.repeat && bBtn) setLoopB();
             break;
         case '\\':
             event.preventDefault();
             resetLoop();
+            if (videoPlayer) videoPlayer.setAttribute('controls', 'controls');
+            showLoopMessage('A-B 반복 해제');
             break;
         default: break;
     }
@@ -1549,7 +1765,7 @@ function activateSyncAudio(videoElement, isVjs) {
         videoElement.muted = true; // 모바일에서 재생을 누를 때마다 muted가 풀려 원본 오디오가 같이
         // 들리는 경우가 있어(합성 오디오와 겹쳐 트랙이 여러 개로 들림) 매 play 시점에 재확인한다
         resyncAudioElement(true);
-        audioEl.play().catch(() => {});
+        audioEl.play().catch(function(e) { console.warn('[play] syncAudio', e && e.name, e && e.message); });
         audioContext && audioContext.resume();
     }
 
@@ -1560,7 +1776,7 @@ function activateSyncAudio(videoElement, isVjs) {
         // 있었다 — 영상은 계속 재생되는데 소리만 사라지는(멈춘 것처럼 보이는) 원인이었다. 비디오가
         // 재생 중이면 매 seek마다 audioEl 재생을 다시 보장한다.
         if (!videoElement.paused && !videoElement.ended) {
-            audioEl.play().catch(() => {});
+            audioEl.play().catch(function(e) { console.warn('[play] syncAudio seeked', e && e.name, e && e.message); });
         }
     }
 
@@ -1608,9 +1824,10 @@ function activateSyncAudio(videoElement, isVjs) {
 
 
 function initPage() {
-    previousVideos.push(undefined)
     // player = videojs('videoPlayer');
     if (likeFilterSelect) likeFilterMode = likeFilterSelect.value;
+    if (videoSearchInput) videoSearchInput.value = searchQuery;
+    videoSearchForm?.classList.toggle('active', !!searchQuery);
     Promise.all([loadVideoSyncOffsetsFromServer(), loadLikedVideosFromServer()]).then(function() {
         getVideo();
     });

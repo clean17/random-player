@@ -77,6 +77,25 @@
 </div>
 <script src="/static/js/ui_chrome.js?v={{ version }}"></script>
 <script>
+    // 업로드 응답(JSON) → 알림창 문구. 서버 로그 "[upload] 완료: 수신 N / 저장 M / 거부·실패 K" 와 같은 숫자.
+    // 영상통화 녹화(webm 1개)는 응답 형식이 달라({result, mp4_file}) 저장 1개로 본다.
+    function uploadResultText(responseText) {
+        let data = {};
+        try { data = JSON.parse(responseText) || {}; } catch (_) {}
+        if (data.mp4_file) return '업로드 완료\n\n수신 1 / 저장 1 / 거부·실패 0';
+        const received = data.received != null ? data.received : '?';
+        const saved = Array.isArray(data.files) ? data.files.length : '?';
+        const rejected = Array.isArray(data.rejected) ? data.rejected : [];
+        let text = `업로드 완료\n\n수신 ${received} / 저장 ${saved} / 거부·실패 ${rejected.length}`;
+        if (rejected.length) {
+            const MAX = 10;
+            text += '\n\n' + rejected.slice(0, MAX)
+                .map(r => `• ${r.name || '(이름 없음)'} — ${r.reason}`).join('\n');
+            if (rejected.length > MAX) text += `\n… 외 ${rejected.length - MAX}개`;
+        }
+        return text;
+    }
+
     const screenHeight = window.innerHeight,
           containerHeight = document.querySelector('.container').scrollHeight,
           uploadBatchSize = 20,
@@ -252,7 +271,7 @@
 
             const fileInput = document.getElementById('fileInput');
             if (!fileInput.files || fileInput.files.length === 0) {
-                alert('파일을 선택해주세요!');
+                showAlertDialog('파일을 선택해주세요!');
                 submitted = false; // 다시 전송 가능하게
                 if (button) {
                     button.disabled = false;
@@ -290,16 +309,18 @@
                 // submitted = false; // 다시 전송 가능하게
                 if (xhr.status === 200) {
                     submitted = false; // 다시 전송 가능하게
-                    // showMessagePopup('✔ 저장되었습니다', 'success');
-                    showDebugToast('✔ 저장되었습니다');
-                    setTimeout(() => {
-                        // window.location.href = `/upload/?title=${encodeURIComponent(titleInput.value)}`;
+                    // 2026-11-29: 토스트 대신 서버 결과(수신·저장·거부)를 알림창으로 보여주고, 확인을 누르면 새로고침
+                    showAlertDialog(uploadResultText(xhr.responseText)).then(() => {
                         let url = `/upload/?title=${encodeURIComponent(titleInput.value)}`;
                         window.location.replace(url);
-                    }, 1000);
+                    });
                 } else {
                     submitted = false; // 다시 전송 가능하게
-                    alert('업로드 실패: ' + xhr.statusText);
+                    // 서버가 준 오류 문구({error})가 있으면 그걸, 없으면 상태코드(HTTP/2 는 statusText 가 비어 있다)
+                    let reason = '';
+                    try { reason = (JSON.parse(xhr.responseText) || {}).error || ''; } catch (_) {}
+                    showAlertDialog(`업로드 실패 (${xhr.status}${xhr.statusText ? ' ' + xhr.statusText : ''})` +
+                                    (reason ? `\n\n${reason}` : ''));
                     if (button) {
                         button.disabled = false;
                         button.innerText = 'Start Upload';
@@ -310,7 +331,7 @@
             xhr.onerror = function () {
                 removeLoadingOverlay();
                 submitted = false;
-                alert('서버에 연결할 수 없습니다.');
+                showAlertDialog('서버에 연결할 수 없습니다.');
                 if (button) {
                     button.disabled = false;
                     button.innerText = 'Start Upload';

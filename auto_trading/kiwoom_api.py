@@ -230,8 +230,11 @@ def is_krx_aftermarket_open() -> bool:
 def env_path(path: str, env: Optional[str] = None) -> str:
     """상태·이력 파일 경로에 KIWOOM_ENV를 붙여 모의/실전을 분리한다.
 
-        logs/kiwoom_trading/trades.jsonl → trades_real.jsonl   (KIWOOM_ENV=real)
-                                         → trades_mock.jsonl   (KIWOOM_ENV=mock)
+        logs/kiwoom_trading/trades.jsonl → trades_real.jsonl            (KIWOOM_ENV=real)
+                                         → trades_mock_<모의계좌번호>.jsonl (KIWOOM_ENV=mock, 2026-11-22~)
+
+    모의는 계좌번호까지 붙는다(account_file_tag 참고). 그 전 파일(trades_mock.jsonl 등 계좌번호 없는 것)은
+    이전 모의 계좌의 기록으로 보관만 되고 더는 읽히지 않는다.
 
     ⚠️ 분리하지 않으면 모의계좌 상태가 실전 매매를 조종한다. 2026-08-14 실전 전환 당일
        kiwoom_trailing_state.json에 남아 있던 모의 포지션 상태(후성 093370: peak_rate 11.86%,
@@ -241,7 +244,28 @@ def env_path(path: str, env: Optional[str] = None) -> str:
     root, ext = os.path.splitext(path)
     if env is not None and env not in _ENV_CONFIG:
         raise ValueError('알 수 없는 KIWOOM 환경: {!r}'.format(env))
-    return f'{root}_{env or KIWOOM_ENV}{ext}'
+    e = env or KIWOOM_ENV
+    tag = account_file_tag(e)
+    return f'{root}_{e}_{tag}{ext}' if tag else f'{root}_{e}{ext}'
+
+
+def account_file_tag(env: Optional[str] = None) -> str:
+    """모의 계좌별 기록 분리용 파일 태그 (2026-11-22). 모의(mock)만 계좌번호를 붙인다.
+
+        trades_mock.jsonl → trades_mock_81321234.jsonl   (KIWOOM_MOCK_ACNT_NO=81321234)
+
+    왜: 모의 App Key/계좌가 바뀔 때(키 만료·재신청) 이전 계좌의 거래이력·자산 기준점·포지션 상태가
+    새 계좌 기록에 섞이면 수익률이 틀리고, 이전 계좌 포지션 상태가 새 계좌를 조종한다.
+    계좌번호가 바뀌면 파일명이 달라져 새 계좌는 빈 기록으로 시작하고, 이전 계좌 파일은 그대로 남는다.
+    (접근 토큰은 매일 바뀌는 값이라 기준으로 쓰지 않는다 — 기준은 계좌번호.)
+    실전(real)은 계좌 교체 계획이 없고 기존 파일을 그대로 써야 하므로 태그를 붙이지 않는다.
+    계좌번호가 .env에 없으면 빈 문자열(= 예전 파일명)로 폴백한다.
+    """
+    e = env or KIWOOM_ENV
+    if e != 'mock':
+        return ''
+    raw = os.environ.get(_ENV_CONFIG[e]['acnt_no_env']) or ''
+    return ''.join(ch for ch in raw if ch.isalnum())
 
 
 _TRADING_LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -319,6 +343,26 @@ def set_autobuy_enabled(enabled: bool, env: Optional[str] = None,
     return state
 
 
+def _in_scheduler_thread() -> bool:
+    """지금 로그를 찍는 코드가 APScheduler 잡(executor 스레드) 안에서 실행 중인지 — 호출 스택에 apscheduler 프레임이 있으면 True."""
+    import sys
+    f = sys._getframe(2)
+    while f is not None:
+        if 'apscheduler' in f.f_code.co_filename.replace('\\', '/').lower():
+            return True
+        f = f.f_back
+    return False
+
+
+class SchedulerTagFilter(logging.Filter):
+    """2026-12-02: 로그 포맷의 `[%(src)s]` 자리 — 스케줄러 잡에서 찍은 INFO는 `JOB`, 그 밖엔 로그 레벨 그대로.
+    (WARNING/ERROR는 레벨이 더 중요해서 스케줄러에서 찍혀도 그대로 둔다.)
+    kiwoom_api.get_trading_logger / kiwoom_trailing_stop 이 같은 필터·포맷을 쓴다."""
+    def filter(self, record):
+        record.src = 'JOB' if (record.levelname == 'INFO' and _in_scheduler_thread()) else record.levelname
+        return True
+
+
 def get_trading_logger(name: str) -> 'logging.Logger':
     """자동매매 모듈 공용 파일 로거. `trading.log`(real) / `trading_mock.log`(mock)에 쓴다.
 
@@ -341,7 +385,8 @@ def get_trading_logger(name: str) -> 'logging.Logger':
     # 2026-09-11: 파일이 real/mock으로 나뉘어도 로그 한 줄만 떼어보면(복사/공유 시) 어느
     # 계좌인지 알 수 없다는 지적 — kiwoom_trailing_stop.py의 수동 로거와 동일하게 포맷 자체에
     # 환경 태그를 박는다.
-    formatter = logging.Formatter(f'%(asctime)s [%(levelname)s][{KIWOOM_ENV.upper()}] %(message)s')
+    formatter = logging.Formatter(f'%(asctime)s [%(src)s][{KIWOOM_ENV.upper()}] %(message)s')
+    log.addFilter(SchedulerTagFilter())   # [INFO]를 스케줄러 잡에서는 [JOB]으로
 
     # real -> trading.log (기존 파일 그대로, 180일 백업 이력 연속성 유지) / mock -> trading_mock.log
     log_name = 'trading.log' if KIWOOM_ENV == 'real' else f'trading_{KIWOOM_ENV}.log'
@@ -476,6 +521,13 @@ def _is_invalid_token_response(resp) -> bool:
     return data.get('return_code') not in (0, None) and '인증' in str(data.get('return_msg', ''))
 
 
+# 2026-12-01: 전 종목 대량 조회(job/backfill_kr_official_close.py 20:40 분봉 수집, 약 2,900회)가 모의 서버 한도에 걸려
+# '429 rate limit ... 재시도' 줄을 30분 넘게 수백 줄 찍었다. 그런 스크립트만 True로 켜서 줄 대신 RATE_429_COUNT로 센다.
+# 자동매매 프로세스는 False(기본) 그대로 — 실매매 중 429는 계속 한 줄씩 보여야 한다.
+QUIET_429 = False
+RATE_429_COUNT = 0
+
+
 def _call_raw(api_id: str, endpoint: str, body: dict,
               cont_yn: str = 'N', next_key: str = '', _max_429_retries: int = 3,
               env: Optional[str] = None):
@@ -505,8 +557,15 @@ def _call_raw(api_id: str, endpoint: str, body: dict,
 
         if resp.status_code == 429 and attempt < _max_429_retries:
             wait_s = 0.5 * (attempt + 1)
+            if QUIET_429:   # 대량 조회 스크립트는 줄마다 찍지 않고 개수만 센다(아래 QUIET_429 주석)
+                global RATE_429_COUNT
+                RATE_429_COUNT += 1
+                time.sleep(wait_s)
+                continue
             ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S,%f')[:-3]  # 밀리초 포함 (2026-09-03: time.strftime엔 밀리초가 없어서 누락돼 있었다)
-            print(f'{ts} [WARN] 429 rate limit ({api_id}), {wait_s:.1f}s 후 재시도 ({attempt + 1}/{_max_429_retries})')
+            # 2026-10-09: env 표기 추가 — run_mock.py가 같은 콘솔에 찍어서 실전/모의 구분이 안 됐다
+            print(f'{ts} [WARN] 429 rate limit ({api_id}, {(env or KIWOOM_ENV).upper()}), '
+                  f'{wait_s:.1f}s 후 재시도 ({attempt + 1}/{_max_429_retries})')
             time.sleep(wait_s)
             continue
 
@@ -577,6 +636,69 @@ def get_current_prices(stk_cds: List[str], env: Optional[str] = None) -> Dict[st
     return out
 
 
+def is_nxt_premarket(now: Optional[datetime] = None) -> bool:
+    """NXT(넥스트레이드) 프리마켓 시간대(영업일 08:00~09:00)인가. 08:50~09:00은 NXT 거래가 없지만
+    직전 NXT 체결가가 그대로 현재가로 남아 있어 화면에는 프리마켓 가격을 계속 보여준다."""
+    now = now or datetime.now()
+    return is_krx_business_day(now.date()) and _dtime(8, 0) <= now.time() < _dtime(9, 0)
+
+
+def get_nxt_quotes(stk_cds: List[str], env: Optional[str] = None) -> Dict[str, Dict[str, float]]:
+    """NXT 시세를 {코드: {'cur': 현재가, 'base': 기준가(전일종가), 'rate': 등락률(소수)}}로 반환 — 표시 전용.
+
+    2026-11-27 추가(2026-11-27 실측): ka10095/ka10001 의 stk_cd 에 '_NX' 를 붙이면 NXT 가격이 온다
+    (모의에서도 조회 가능 — 주문만 RC9000 으로 막힘). 접미사 없는 코드(KRX)는 08:00~09:00 에 전일종가로
+    고정돼 NXT 프리마켓 체결가와 어긋난다(241710: 화면 128,000 / 실제 131,000). 응답 stk_cd 도 '_NX' 가
+    붙어 오지만 요청 순서와 같으므로 순서로 매칭한다. 100종목씩, 한 묶음이 실패해도 나머지는 계속한다."""
+    codes = []
+    for c in stk_cds:
+        c = (c or '').strip()
+        if c and c not in codes:
+            codes.append(c)
+    out: Dict[str, Dict[str, float]] = {}
+    for i in range(0, len(codes), _BULK_PRICE_MAX):
+        chunk = codes[i:i + _BULK_PRICE_MAX]
+        try:
+            data = _call('ka10095', '/api/dostk/stkinfo', {'stk_cd': '|'.join(c + '_NX' for c in chunk)}, env=env)
+        except Exception as e:
+            print(f'[ERROR] get_nxt_quotes {len(chunk)}종목: {e}')
+            continue
+        for code, row in zip(chunk, data.get('atn_stk_infr') or []):
+            cur = str(row.get('cur_prc') or '').replace(',', '').replace('+', '').replace('-', '')
+            base = str(row.get('base_pric') or '').replace(',', '').replace('+', '').replace('-', '')
+            if cur.isdigit() and int(cur) > 0 and base.isdigit() and int(base) > 0:
+                out[code] = {'cur': int(cur), 'base': int(base), 'rate': int(cur) / int(base) - 1.0}
+    return out
+
+
+def get_base_prices(stk_cds: List[str], env: Optional[str] = None) -> Dict[str, int]:
+    """종목코드들의 오늘 기준가(base_pric, 등락률 계산 기준)를 {코드: 가격}으로 반환 — ka10095, 100종목씩.
+
+    2026-11-17 추가: 2026-09-14 KRX 애프터마켓(16:00~20:00) 신설 뒤로 일봉 '종가'(토스·키움 모두)는
+    20:00까지의 마지막 체결가인데, 다음 날 기준가는 정규장 종가라 둘이 매일 어긋난다(036710 2026-11-11:
+    전일 일봉 종가 3,815 / 실제 기준가 3,890 -> 등락률이 +29.82%(상한가)인데 +32.37%로 계산됨).
+    권리락·감자 등 조정도 이 값에 반영돼 있다. 응답 행의 stk_cd로 매칭한다(없는 코드는 빈 행)."""
+    codes = []
+    for c in stk_cds:
+        c = (c or '').strip()
+        if c and c not in codes:
+            codes.append(c)
+    out: Dict[str, int] = {}
+    for i in range(0, len(codes), _BULK_PRICE_MAX):
+        chunk = codes[i:i + _BULK_PRICE_MAX]
+        try:
+            data = _call('ka10095', '/api/dostk/stkinfo', {'stk_cd': '|'.join(chunk)}, env=env)
+        except Exception as e:
+            print(f'[ERROR] get_base_prices {len(chunk)}종목: {e}')
+            continue
+        for row in data.get('atn_stk_infr') or []:
+            code = str(row.get('stk_cd') or '').strip()
+            raw = str(row.get('base_pric') or '').replace(',', '').replace('+', '').replace('-', '')
+            if code and raw.isdigit() and int(raw) > 0:
+                out[code] = int(raw)
+    return out
+
+
 # ── 종목 상태(투자경고/관리종목/거래정지 등) 조회 (ka10099) ─────────────────────
 # 2026-09-02 실측: ka10001엔 이 정보가 없다. ka10099(mrkt_tp='0' 코스피/'10' 코스닥)의
 # 응답 list[].auditInfo 가 '정상'/'거래정지'/'관리종목'/'투자주의환기종목'/'투자경고'/
@@ -587,18 +709,30 @@ def get_current_prices(stk_cds: List[str], env: Optional[str] = None) -> Dict[st
 _AUDIT_INFO_CACHE_LOCK = threading.Lock()
 _AUDIT_INFO_CACHE: Optional[Tuple[float, Dict[str, str]]] = None
 _AUDIT_INFO_CACHE_TTL = 300.0  # 5분. 계좌별이 아니라 시장 전체 공통 정보라 env 무관하게 캐시.
+# 2026-10-09: 캐시 만료 순간 v8_buy(:15)와 대시보드 holdings/history/orders 스레드가 동시에
+# "캐시 없음"으로 보고 각자 ka10099를 불러 429가 연발했다(14:11:15에 1/3 재시도 3건 동시).
+# 조회 자체를 이 락으로 직렬화하고, 락을 잡은 뒤 캐시를 다시 확인해 먼저 받은 결과를 재사용한다.
+_AUDIT_INFO_FETCH_LOCK = threading.Lock()
 
 
 def get_stock_audit_info_map(env: Optional[str] = None, force: bool = False) -> Dict[str, str]:
     """전 종목 {종목코드: auditInfo} 맵. 5분 캐시(프로세스 전역, env 무관 — 시장 데이터는
     계좌와 상관없이 동일하다). 실패해도 예외를 던지지 않고 빈 dict를 돌려준다(호출부가
     보유종목 배지 표시용으로만 쓰므로, 실패해도 화면이 죽지 않는 쪽이 안전하다)."""
+    with _AUDIT_INFO_CACHE_LOCK:
+        if not force and _AUDIT_INFO_CACHE is not None and time.time() - _AUDIT_INFO_CACHE[0] < _AUDIT_INFO_CACHE_TTL:
+            return _AUDIT_INFO_CACHE[1]
+    with _AUDIT_INFO_FETCH_LOCK:
+        # 기다리는 동안 다른 스레드가 이미 받아왔으면 그걸 쓴다
+        with _AUDIT_INFO_CACHE_LOCK:
+            if not force and _AUDIT_INFO_CACHE is not None and time.time() - _AUDIT_INFO_CACHE[0] < _AUDIT_INFO_CACHE_TTL:
+                return _AUDIT_INFO_CACHE[1]
+        return _fetch_stock_audit_info_map(env)
+
+
+def _fetch_stock_audit_info_map(env: Optional[str]) -> Dict[str, str]:
     global _AUDIT_INFO_CACHE
     now = time.time()
-    with _AUDIT_INFO_CACHE_LOCK:
-        if not force and _AUDIT_INFO_CACHE is not None and now - _AUDIT_INFO_CACHE[0] < _AUDIT_INFO_CACHE_TTL:
-            return _AUDIT_INFO_CACHE[1]
-
     result: Dict[str, str] = {}
     try:
         for mrkt_tp in ('0', '10'):  # 0=코스피, 10=코스닥
@@ -624,6 +758,7 @@ _INDEX_CACHE_LOCK = threading.Lock()
 _INDEX_CACHE: Optional[Tuple[float, Dict[str, Dict]]] = None
 _INDEX_CACHE_TTL = 60.0  # 1분. 계좌별이 아니라 시장 전체 공통 정보라 env 무관하게 캐시.
 _INDEX_CODES = {'kospi': '001', 'kosdaq': '101'}  # ka20001 inds_cd. mrkt_tp는 실측상 결과에 영향 없어 '0' 고정.
+_INDEX_FETCH_LOCK = threading.Lock()   # 캐시 만료 시 동시 조회 방지 — _AUDIT_INFO_FETCH_LOCK 주석 참고
 
 
 def get_market_index_rates(env: Optional[str] = None, force: bool = False) -> Dict[str, Dict]:
@@ -631,12 +766,19 @@ def get_market_index_rates(env: Optional[str] = None, force: bool = False) -> Di
     2026-09-04 mock 실응답으로 endpoint/파라미터 확인: ka20001 /api/dostk/sect,
     {'mrkt_tp': '0', 'inds_cd': '001'|'101'} → {cur_prc, pred_pre, flu_rt, ...}(부호 포함 문자열).
     실패해도 예외를 던지지 않고 이전 캐시(또는 빈 dict)를 반환한다(표시용이라 화면이 죽으면 안 됨)."""
+    with _INDEX_CACHE_LOCK:
+        if not force and _INDEX_CACHE is not None and time.time() - _INDEX_CACHE[0] < _INDEX_CACHE_TTL:
+            return _INDEX_CACHE[1]
+    with _INDEX_FETCH_LOCK:
+        with _INDEX_CACHE_LOCK:
+            if not force and _INDEX_CACHE is not None and time.time() - _INDEX_CACHE[0] < _INDEX_CACHE_TTL:
+                return _INDEX_CACHE[1]
+        return _fetch_market_index_rates(env)
+
+
+def _fetch_market_index_rates(env: Optional[str]) -> Dict[str, Dict]:
     global _INDEX_CACHE
     now = time.time()
-    with _INDEX_CACHE_LOCK:
-        if not force and _INDEX_CACHE is not None and now - _INDEX_CACHE[0] < _INDEX_CACHE_TTL:
-            return _INDEX_CACHE[1]
-
     result: Dict[str, Dict] = {}
     try:
         for name, inds_cd in _INDEX_CODES.items():
@@ -956,7 +1098,10 @@ def get_holdings_and_summary(acnt_no: str, acnt_pwd: str,
 # (실제 보유 화면인 '내 계좌' 탭은 이 함수를 쓰지 않고 3초 주기로 직접 조회한다).
 _owned_codes_cache_lock = threading.Lock()
 _owned_codes_cache: Dict[str, Tuple[float, set]] = {}
-_OWNED_CODES_CACHE_TTL = 5.0
+# 2026-11-20: 5초 -> 90초. 브라우저가 60초마다 부르므로 5초 캐시는 매번 만료돼 탭 하나당 분당 2건
+# (실전+모의)의 kt00018이 그대로 나갔고, 키움 호출 예산을 나눠 쓰는 청산/매수 쪽과 겹쳐 429가 났다.
+# 배지는 실시간성이 필요 없고(매매 로직은 이 캐시를 안 쓴다), 탭 한 개여도 2번에 1번만 조회된다.
+_OWNED_CODES_CACHE_TTL = 90.0
 
 
 def get_owned_codes(env: Optional[str] = None) -> set:

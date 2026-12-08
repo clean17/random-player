@@ -7,10 +7,17 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"> <!-- 아이콘, 체크 표시 -->
     <link rel="stylesheet" href="/static/css/style.css?v={{ version }}">
     <link rel="stylesheet" href="/static/css/image.css?v={{ version }}">
+    <link rel="stylesheet" href="/static/css/close_button.css?v={{ version }}">
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
     <script src="/static/js/common.js?v={{ version }}"></script>
 
     <style>
+        #load-status{
+            text-align:center; padding:14px 12px; margin:12px auto; font-size:14px; font-weight:600;
+            border-radius:8px; max-width:420px; user-select:none;
+        }
+        #load-status.loading{ background:#fff4e0; color:#b26a00; }
+        #load-status.done{ background:#e6f6ea; color:#1b7a3a; }
         #masonry.image-container{
             display: flex !important;
             flex-direction: row !important;
@@ -47,6 +54,48 @@
             border-radius: 0;
             display: block;
         }
+        /* 첫 프레임이 나오기 전(스켈레톤/포스터 단계)엔 image.css 의 min-height:500px 를 풀어 이미지 스켈레톤과 같은 높이로 보이게 한다 (video-ready 는 videoLoadObserver 에서 붙인다) */
+        .masonry-column .image-item .video-thumbnail:not(.video-ready) {
+            min-height: 0;
+        }
+        /* 재생 실패한 영상 — 지우지 않고 포스터 위에 표시만 (videoLoadObserver source.onerror) */
+        .image-item.video-unplayable .video-unplayable-note {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            max-width: 90%;
+            padding: 8px 12px;
+            border-radius: 6px;
+            background: rgba(0, 0, 0, .7);
+            color: #fff;
+            font-size: 13px;
+            text-align: center;
+            pointer-events: none;
+        }
+        /* 영상 첫 프레임이 나오기 전까지 포스터 위에 띄우는 로딩 표시 (videoLoadObserver 에서 붙이고 뗀다) */
+        .image-item.video-loading::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 36px;
+            height: 36px;
+            margin: -18px 0 0 -18px;
+            border: 4px solid rgba(255, 255, 255, 0.35);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: video-loading-spin 0.8s linear infinite;
+            pointer-events: none;
+            z-index: 5;
+        }
+        /* 로딩 중엔 브라우저 기본 컨트롤(내장 버퍼링 스피너 포함)을 숨겨 스피너가 겹쳐 보이지 않게 한다 */
+        .image-item.video-loading video::-webkit-media-controls {
+            display: none !important;
+        }
+        @keyframes video-loading-spin {
+            to { transform: rotate(360deg); }
+        }
         .item-label {
             position: absolute;
             top: 4px;
@@ -63,6 +112,32 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
+        }
+        /* 갤럭시 모션포토 배지(좌하단)와 마우스오버 재생 영상 */
+        .motion-badge {
+            position: absolute;
+            left: 6px;
+            bottom: 6px;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(0, 0, 0, 0.45);
+            color: #fff;
+            pointer-events: none;
+        }
+        .image-item.motion-playing .motion-badge { background: #f59e0b; color: #111; }
+        .motion-hover-video {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            pointer-events: none;
+            z-index: 5;
         }
 
         .top-menu-panel {
@@ -183,8 +258,12 @@
     {% if dir in ['image', 'image2', 'move', 'cos'] %}
     <button class="menu-item-btn" id="empty-bin-button">🗑 Empty bin</button>
     <button class="menu-item-btn" id="fetch-image-button">↻ Fetch</button>
+    {% if dir == 'image2' %}
+    <button class="menu-item-btn" id="ai-screen-button" title="refine 취향 모델로 1차 분류 — 통과한 이미지만 move 로 이동 (모델은 읽기만)">🤖 AI 1차 분류 → move</button>
+    {% endif %}
     {% elif dir == 'refine' %}
     <button class="menu-item-btn" id="shuffle-button">🔀 Shuffle</button>
+    <button class="menu-item-btn" id="restore-order-button">↩ Original order</button>
     <button class="menu-item-btn" id="slideshow-btn">▶ Slide show</button>
     {% elif dir in ['temp', 'trip'] %}
     <button class="menu-item-btn" onclick="downloadThisPage()">📄 Download This Page</button>
@@ -296,6 +375,22 @@
         </div>
         <input type="hidden" name="page" value="{{ page }}">
 
+        <div>
+            total_count : <span class="total-count">{{ images_length }}</span>
+        </div>
+
+        <!-- 타일 우상단 버튼(.delete-btn): trip/temp 는 삭제 폴더로 보내는 X, 나머지(image·image2·move·refine)는
+             단계 사이 이동이라 화살표 아이콘(.move-btn) — refine 은 move 로 되돌리기, 그 외는 다음 단계로 (2026-11-26) -->
+        {% macro item_action_btn() -%}
+            {% if dir in ['trip', 'temp'] -%}
+            <button class="delete-btn" type="button" title="삭제">×</button>
+            {%- elif dir == 'refine' -%}
+            <button class="delete-btn move-btn" type="button" title="move로 되돌리기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+            {%- else -%}
+            <button class="delete-btn move-btn" type="button" title="다음 단계로 이동"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
+            {%- endif %}
+        {%- endmacro %}
+
         <!-- JS가 column 생성 -->
         <div id="image-data" style="display:none;">
             {% for image in images %}
@@ -308,11 +403,12 @@
 
                 {% if file_extension in video_extensions %}
                 <!-- 비디오 파일인 경우 -->
-                <button class="delete-btn" type="button">×</button>
-                <!--data-poster="{{ url_for('image.get_image', filename=image|to_jpg, dir=dir, selected_dir=selected_dir if selected_dir else None) }}"-->
+                {{ item_action_btn() }}
                 <video class="video-thumbnail"
                        muted playsinline controls loop
                        data-index="{{ loop.index }}"
+                       poster="{{ url_for('static', filename='svg/video_skeleton.svg') }}"
+                       data-poster="/video/temp-video-poster/{{ image|urlencode }}?dir={{ dir }}&selected_dir={{ selected_dir|urlencode }}"
                        alt="{{ image|urlencode }}"
                 >
                     <source data-src="/video/temp-video/{{ image|urlencode }}?dir={{ dir }}&selected_dir={{ selected_dir|urlencode }}"
@@ -324,9 +420,9 @@
 
                 <!-- 이미지 파일인 경우 -->
                 {% if dir in ['trip', 'temp', 'refine'] %}
-                <button class="delete-btn" type="button">×</button>
+                {{ item_action_btn() }}
                 {% endif %}
-                {% if dir == 'move' and current_user.get_id() != config.GUEST_USERNAME %}
+                {% if dir in ['move', 'refine'] and current_user.get_id() != config.GUEST_USERNAME %}
                 <button class="crop-btn" type="button" title="자르기">✂</button>
                 {% endif %}
                 <!-- 이미지를 스켈레톤으로 변경 filename='no-image.png' >> filename='svg/image_skeleton.svg' -->
@@ -343,6 +439,7 @@
                 data-filename="{{ image|urlencode }}" data-index="{{ loop.index }}"
                 {% endif %}
                 data-index="{{ loop.index }}">
+                <!-- 갤럭시 모션포토 배지(data-motion)는 로드 뒤 loadMotionFlags()가 /image/motion-flags 로 받아 붙인다 -->
                 {% endif %}
             </div>
             {% endfor %}
@@ -350,6 +447,9 @@
         <div class="image-container" id="masonry">
 
         </div>
+
+        <!-- 렌더링/이미지 로딩 진행 상태 — 느린 네트워크에서 "끝났는지" 구분하기 위한 표시 -->
+        <div id="load-status" class="loading" style="display:none;"></div>
 
         <div id="empty-state" style="display:{% if images_length == 0 %}flex{% else %}none{% endif %}; flex-direction:column; align-items:center; justify-content:center; padding:80px 20px; color:#bbb; user-select:none;">
             <svg width="130" height="110" viewBox="0 0 130 110" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -362,7 +462,7 @@
         </div>
 
         <div>
-            total_count : <span id="total_count">{{ images_length }}</span>
+            total_count : <span class="total-count">{{ images_length }}</span>
         </div>
         <div class="pagination">
             {% if page >= 4 %}
@@ -551,6 +651,26 @@
     }
 
 
+    // 하단 로딩 상태: 아직 그릴 항목이 남았거나 이미지가 로딩 중이면 "불러오는 중", 전부 끝나면 "완료"
+    function updateLoadStatus() {
+        const el = document.getElementById('load-status');
+        if (!el || !allItems.length) return;
+
+        const notRendered = allItems.length - currentIndex;
+        let pendingImgs = 0;
+        msr_container.querySelectorAll('img.thumbnail').forEach(img => {
+            if (img.dataset.src || !img.complete) pendingImgs++;
+        });
+
+        const done = notRendered <= 0 && pendingImgs === 0;
+        el.style.display = 'block';
+        el.className = done ? 'done' : 'loading';
+        el.textContent = done
+            ? `✓ 모든 이미지 로드 완료 (${allItems.length}개)`
+            : `이미지 불러오는 중… (${currentIndex}/${allItems.length}${pendingImgs ? ', 로딩 대기 ' + pendingImgs : ''})`;
+    }
+    setInterval(updateLoadStatus, 500);
+
     function rebalanceFromBottom() {
         if (columns.length < 2) return;
 
@@ -624,6 +744,13 @@
             if (itemDataIndex > targetDataIndex) break;
             renderBatch();
         }
+    }
+
+    // 아직 안 그린 항목이 남아 있으면 한 묶음 더 그린다. 더 그릴 게 없으면 false
+    function renderMoreItems() {
+        if (currentIndex >= allItems.length) return false;
+        renderBatch();
+        return true;
     }
 
     // 현재 렌더된 이미지+비디오를 data-index 순으로 합쳐 파일명 배열 반환
@@ -808,11 +935,34 @@
             const url = source.dataset.src;
             source.src = url;
             source.removeAttribute('data-src');
+            // 재생 실패해도 항목을 지우지 않는다(2026-11-20) — Playwright 내장 Chromium 처럼 H.264 를 못 트는
+            // 브라우저에서 영상이 말없이 사라져 total_count 만 남고 화면이 비었다. 서버가 만든 포스터(첫 프레임)는
+            // 그대로 보이게 두고 '재생 불가' 표시만 얹는다
             source.onerror = () => {
-                targetEl.closest('.image-item')?.remove();
                 observer.unobserve(targetEl);
+                const it = targetEl.closest('.image-item');
+                if (!it || it.classList.contains('video-unplayable')) return;
+                it.classList.remove('video-loading');
+                it.classList.add('video-unplayable');
+                targetEl.classList.add('video-ready');   // 포스터 높이로 보이게 (min-height 해제 상태 유지 방지)
+                const note = document.createElement('div');
+                note.className = 'video-unplayable-note';
+                note.textContent = '이 브라우저에서 재생할 수 없는 영상';
+                note.title = decodeURIComponent(source.dataset.filename || '');
+                it.appendChild(note);
             };
             if (targetEl.dataset.poster) targetEl.poster = targetEl.dataset.poster;
+            // 첫 프레임이 나올 때까지 포스터 위에 로딩 표시
+            const item = targetEl.closest('.image-item');
+            const markReady = () => targetEl.classList.add('video-ready');
+            if (item && targetEl.readyState < 2) {
+                item.classList.add('video-loading');
+                const done = () => { item.classList.remove('video-loading'); markReady(); };
+                targetEl.addEventListener('loadeddata', done, { once: true });
+                targetEl.addEventListener('error', done, { once: true });
+            } else {
+                markReady();
+            }
             targetEl.load();
             attachTapEventOnly(targetEl, { autoPlay: true });
             observer.unobserve(targetEl);
@@ -1107,6 +1257,26 @@
 
         // 균형 맞추기 (아이템 수 < 열 수면 열 축소, 빈 열이면 rebalance)
         adjustColumnsIfNeeded();
+
+        // 한 열에 몰아서 이동하면 그 열 아래가 비어 배경이 보인다 → 추가 렌더
+        fillShortColumns();
+        // 이미지 로딩으로 높이가 확정된 뒤 한 번 더 확인
+        setTimeout(fillShortColumns, 300);
+    }
+
+    // 뷰포트 하단 기준으로 마지막 이미지가 화면 아래까지 못 닿는 열이 있으면 이어서 렌더
+    function fillShortColumns() {
+        const MAX_ROUNDS = columns.length * 3; // 안전장치
+        for (let i = 0; i < MAX_ROUNDS; i++) {
+            if (currentIndex >= allItems.length) return;
+            const hasGap = columns.some(col => {
+                const items = col.querySelectorAll('.image-item');
+                if (items.length === 0) return true;
+                return items[items.length - 1].getBoundingClientRect().bottom < window.innerHeight;
+            });
+            if (!hasGap) return;
+            renderBatch();
+        }
     }
 
 
@@ -1160,15 +1330,15 @@
                 if (dir === 'refine') {
                     handelDelBtn();
                 } else if (dir === 'trip' || dir === 'temp') {
-                    if (currentUserName === guestName) {
-                        if (confirm('Delete the file ?')) {
-                            clickCenterImage();
-                        }
-                    } else {
-                        clickCenterImage();
-                    }
+                    // 게스트·ADMIN 모두 확인창(× 버튼과 동일, 2026-11-25). 취소하면 다음 Delete 가 막히지 않게 잠금 해제
+                    // 2026-11-29: confirm() → 공통 화면 안 확인창(common.js showConfirmDialog)
+                    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                        if (ok) clickCenterImage();
+                        else isDelRunning = false;
+                    });
                 } else {
-                    if (confirm('Delete the file ?')) {
+                    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                        if (!ok) { isDelRunning = false; return; } // 취소 후 다음 Delete 가 막히지 않게
                         if (dir === 'stock') {
                             const centerImage = getCenterImage();
                             if (centerImage) {
@@ -1178,7 +1348,7 @@
                             // document.querySelector('.delete-button')?.click()
                             deletePage()
                         }
-                    }
+                    });
                 }
                 break;
             default:
@@ -1187,7 +1357,65 @@
     });
 
 
+    // 갤럭시 모션포토 배지 — 페이지 응답을 붙잡지 않도록 로드 뒤 따로 받아 붙인다(2026-11-25).
+    // 마우스 올리면 내장 영상 재생, 슬라이드쇼에선 열릴 때 한 번 재생(image.js isMotionPhoto 가 data-motion 을 본다).
+    // 원본(#image-data)과 이미 그려진 복제본(#masonry) 모두에 붙인다 — 이후 renderBatch 복제본은 원본에서 물려받는다.
+    const MOTION_BADGE_HTML = '<span class="motion-badge" title="모션포토">'
+        + '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="10" stroke-dasharray="2 2.6"/></svg>'
+        + '</span>';
+
+    // 페이지 순서(위쪽 먼저)대로 조금씩 나눠 묻고, 응답이 오는 묶음마다 바로 배지를 단다 —
+    // 1000장을 한 번에 판별하면 첫 화면 배지까지 1~6초를 기다려야 해서(캐시 빈 첫 조회).
+    const MOTION_CHUNK = 40,        // 한 요청에 묻는 파일 수
+          MOTION_PARALLEL = 3;      // 동시에 보내는 요청 수
+
+    function applyMotionBadges(names) {
+        if (!names.length) return;
+        const motion = new Set(names);
+        document.querySelectorAll('img.thumbnail').forEach(img => {
+            if (img.dataset.motion) return;
+            const name = decodeURIComponent(img.dataset.filename || img.getAttribute('alt') || '');
+            if (!motion.has(name)) return;
+            img.dataset.motion = '1';
+            img.insertAdjacentHTML('afterend', MOTION_BADGE_HTML);
+        });
+    }
+
+    async function loadMotionFlags() {
+        if (dir !== 'temp') return;
+        const files = [...new Set(
+            Array.from(document.querySelectorAll('#image-data img.thumbnail'))
+                .map(img => decodeURIComponent(img.dataset.filename || img.getAttribute('alt') || ''))
+                .filter(name => /\.jpe?g$/i.test(name))
+        )];
+        const chunks = [];
+        for (let i = 0; i < files.length; i += MOTION_CHUNK) chunks.push(files.slice(i, i + MOTION_CHUNK));
+        let next = 0, failed = false;
+
+        async function worker() {
+            while (next < chunks.length && !failed) {
+                const chunk = chunks[next++];
+                try {
+                    const res = await fetch('/image/motion-flags', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        // selected_dir 상수는 HTML 이스케이프돼 '&' 가 '&amp;' 로 오므로 tojson 값을 따로 쓴다
+                        body: JSON.stringify({ selected_dir: {{ (selected_dir or '')|tojson }}, files: chunk })
+                    });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    applyMotionBadges((await res.json()).motion || []);
+                } catch (e) {
+                    failed = true;      // 서버 미반영(404)·로그인 만료 등 — 나머지 묶음도 실패할 테니 멈춘다
+                    console.error('motion-flags 실패', e);
+                }
+            }
+        }
+        await Promise.all(Array.from({ length: MOTION_PARALLEL }, worker));
+    }
+
     function initPage() {
+        loadMotionFlags();
+
         // 'X' 버튼 이벤트 추가
         document.addEventListener('click', function (e) {
             const btn = e.target.closest('.delete-btn');
@@ -1210,12 +1438,14 @@
                     idx = imageItem.id.split('-')[1];
                 }
 
-                if (currentUserName === guestName) {
-                    if (confirm('Delete the file ?')) {
-                        moveAndRemove(imageItem, filename, idx);
-                    }
-                } else {
+                // 삭제 폴더로 보내는 trip/temp 만 확인창(게스트·ADMIN 모두, 2026-11-25).
+                // image·image2·move 는 다음 단계로 옮기는 것이라 확인 없이 바로 이동(2026-11-26)
+                if (dir !== 'trip' && dir !== 'temp') {
                     moveAndRemove(imageItem, filename, idx);
+                } else {
+                    showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                        if (ok) moveAndRemove(imageItem, filename, idx);
+                    });
                 }
             }
         });
@@ -1235,6 +1465,38 @@
             const startIdx = list.indexOf(filename);
             showSlideshowModal(list, startIdx >= 0 ? startIdx : 0);
         });
+
+        // 갤럭시 모션포토: 마우스를 올리고 잠깐 머물면 내장 영상을 겹쳐 반복 재생한다.
+        // 터치 기기는 hover 가 없으니 탭 → 슬라이드쇼에서 재생(image.js setSlide).
+        if (window.matchMedia('(hover: hover)').matches) {
+            let motionHoverTimer = null;
+            msr_container.addEventListener('mouseover', function (e) {
+                const item = e.target.closest('.image-item');
+                if (!item || item.contains(e.relatedTarget)) return;
+                const img = item.querySelector('img.thumbnail[data-motion]');
+                if (!img) return;
+                clearTimeout(motionHoverTimer);
+                motionHoverTimer = setTimeout(function () {
+                    if (item.querySelector('.motion-hover-video')) return;
+                    const v = document.createElement('video');
+                    v.className = 'motion-hover-video';
+                    v.playsInline = true;
+                    v.loop = true;
+                    v.onerror = function () { v.remove(); item.classList.remove('motion-playing'); };
+                    v.src = motionVideoUrl(decodeURIComponent(img.dataset.filename || img.alt));
+                    item.appendChild(v);
+                    item.classList.add('motion-playing');
+                    playWithSound(v);   // 소리 포함(image.js) — 페이지를 아직 클릭 안 했으면 브라우저 정책상 무음으로 재생
+                }, 250);
+            });
+            msr_container.addEventListener('mouseout', function (e) {
+                const item = e.target.closest('.image-item');
+                if (!item || item.contains(e.relatedTarget)) return;
+                clearTimeout(motionHoverTimer);
+                item.querySelector('.motion-hover-video')?.remove();
+                item.classList.remove('motion-playing');
+            });
+        }
 
         // 이미지 클릭 (수정)
         document.addEventListener('click', function (e) {
@@ -1256,10 +1518,11 @@
             }
 
             if (dir === 'stock' && stock_name !== 'kospil') {
-                if (confirm('Delete the file ?')) {
+                showConfirmDialog('Delete the file ?', {danger: true}).then(ok => {
+                    if (!ok) return;
                     moveStockImage({ target: img });
                     imageItem.remove();
-                }
+                });
                 return;
             }
 
@@ -1318,11 +1581,13 @@
 
         shuffleBtn?.removeEventListener('click', shuffleImage);
         shuffleBtn?.addEventListener('click', shuffleImage);
+        restoreOrderBtn?.removeEventListener('click', restoreImageOrder);
+        restoreOrderBtn?.addEventListener('click', restoreImageOrder);
     }
 
     document.addEventListener("DOMContentLoaded", initPage)
 </script>
-{% if dir == 'move' %}
+{% if dir in ['move', 'refine'] %}
 <!-- 이미지 자르기(3:4) — 영역 선택은 Cropper.js, 실제 리샘플(LANCZOS+언샤프)·저장은 서버(/image/crop-image) -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
@@ -1335,6 +1600,9 @@
         background: rgba(0, 0, 0, 0.35); color: #fff; font-size: 19px; cursor: pointer;
     }
     .masonry-column .image-item .crop-btn:hover { background: rgba(0, 0, 0, 0.6); }
+    /* refine 은 X(.delete-btn)도 있어 겹친다 — 자르기는 X 왼쪽에 나란히(크기는 image.css .delete-btn 이 같은 36px).
+       좌상단은 계정명 라벨(.item-label) 자리라 피한다. move 는 X 가 없어 위 기본 위치 그대로 */
+    .masonry-column .image-item .delete-btn ~ .crop-btn { right: 48px; }
     #crop-modal { display: none; position: fixed; inset: 0; z-index: 10000; background: #0b0b0b;   /* 불투명: 뒤 갤러리가 비쳐 깜빡여 보이지 않게 */
                   flex-direction: column; padding: 0; box-sizing: border-box; color: #eee; }
     #crop-modal.open { display: flex; }
@@ -1363,14 +1631,10 @@
     #crop-modal .crop-bar.docked { left: auto !important; top: auto !important;
                                    right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); }
     #crop-modal .crop-btns { display: grid; grid-template-columns: 1fr; gap: 8px; }
-    /* 닫기 X — 슬라이드쇼(#slideshow-modal .close-modal)와 같은 자리·모양 */
+    /* 닫기 X(.crop-x)는 /static/css/close_button.css 공통 — 슬라이드쇼·확대 보기와 같은 자리·모양 */
     /* 사이트 공통 button 규칙(style.css: padding 15px·margin-bottom 10px·파란 배경, 호버 효과)이 편집 창 버튼에도
        먹어서 X 가 화면 폭 전체로 늘어나 상단 가운데에 보였다 → 편집 창 버튼은 그 값들을 직접 되돌린다 */
     #crop-modal button { margin: 0; box-sizing: border-box; }
-    #crop-modal .crop-x { position: fixed; top: 16px; right: 16px; left: auto; width: auto; height: auto; z-index: 5;
-                          padding: 6px 10px; font-size: 2.2em; line-height: 1; color: #fff; background: none; border: none;
-                          border-radius: 0; box-shadow: none; cursor: pointer; opacity: 0.7; transition: opacity 0.16s; }
-    #crop-modal .crop-x:hover { opacity: 1; background: none; box-shadow: none !important; filter: none !important; transform: none !important; }
     /* 이전/다음 화살표 — 슬라이드쇼와 같은 모양, 위치는 틀 좌우 모서리 바깥(layoutChrome) */
     #crop-modal .crop-nav { position: fixed; z-index: 4; width: 48px; height: 48px; border: none; border-radius: 50%;
                             display: flex; align-items: center; justify-content: center; padding: 0 0 4px;
@@ -1388,6 +1652,12 @@
                               padding: 2px 10px; border-radius: 4px; max-width: calc(100% - 140px); box-sizing: border-box;
                               white-space: normal; word-break: break-all; }   /* 파일명 전체, 길면 줄바꿈 */
     #crop-modal .crop-label:empty { display: none; }
+    /* AI(Real-ESRGAN)로 확정한 이미지 표시 — 좌상단(우상단은 닫기 X). 'AI로 확정' 버튼과 같은 보라색 */
+    #crop-modal .crop-ai-badge { position: fixed; top: 16px; left: 16px; z-index: 5; display: none;
+                                 padding: 4px 10px; border-radius: 999px; background: #7a4dff; color: #fff;
+                                 font-size: 13px; font-weight: 600; pointer-events: none;
+                                 box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+    #crop-modal .crop-ai-badge.on { display: block; }
     #crop-modal .crop-nav:hover { opacity: 1; background: rgba(0, 0, 0, 0.6); box-shadow: none !important; filter: none !important; transform: none !important; }
     #crop-modal .crop-bar button { width: 100%; height: 42px; padding: 0 10px; border-radius: 8px; border: 1px solid #6e6e6e;
                                    background: #3d3d3d; color: #fff; font-size: 15px; cursor: pointer; white-space: nowrap;
@@ -1422,22 +1692,62 @@
     #crop-modal .crop-edit .crop-layer { position: absolute; inset: 0; }
     #crop-modal .crop-edit .crop-layer.pending { visibility: hidden; pointer-events: none; }
     #crop-modal .crop-edit .crop-layer > img { display: block; max-width: 100%; }
+    /* 틀 안에서 이미지 밖인 여백은 같은 이미지를 틀에 꽉 차게(cover) 키워 블러한 것으로 채운다 — 저장 결과(서버
+       _pad_region)와 같은 구성. 틀(.cropper-view-box) 안에 넣어 틀 크기를 따라가고, 틀 안 원본 복제 이미지는 그 위에 올린다.
+       blur 반경은 틀 가로의 3%(JS 가 갱신 = 서버 _PAD_BLUR_FRAC), 가장자리 번짐은 1.1배 확대로 가린다(= _PAD_BG_ZOOM). */
+    #crop-modal .cropper-view-box > .crop-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    #crop-modal .cropper-view-box > .crop-bg > img { width: 100%; height: 100%; object-fit: cover; display: block;
+                                                     transform: scale(1.1); }
+    /* view-box 를 독립 쌓임 문맥으로 만들어 배경/복제 이미지의 z-index 가 틀 안에서만 놓이게 한다 — 안 그러면 복제 이미지가
+       drag 면(.cropper-face)·가장자리 선·모서리 핸들 위로 올라와 이미지 끌기와 크기 조절이 막힌다. */
+    #crop-modal .cropper-view-box { position: relative; z-index: 0; }
+    #crop-modal .cropper-view-box > img { position: relative; z-index: 1; pointer-events: none; }
+    /* 원본/현재 토글 — 버튼 패널의 '원본으로 되돌리기' 바로 위. 원본 보는 중엔 슬라이드쇼 토글처럼 주황 강조.
+       원본 보기는 편집 영역 위에 원본 백업 이미지를 덮어 보여주기만 한다(편집기는 그대로 뒤에 있다) */
+    #crop-modal .crop-bar button.crop-origin-toggle.is-on { background: #f59e0b; border-color: #f59e0b; color: #111; }
+    #crop-modal .crop-origin-view { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%;
+                                    object-fit: contain; background: #0b0b0b; display: none; }
+    #crop-modal .crop-origin-view.on { display: block; }
+    #crop-modal .crop-nav-row { display: none; }   /* 이전/다음(모바일 아래 띠 맨 위 줄 전용) */
+    /* 모바일(2026-11-04): 버튼 패널을 이미지 위에 띄우지 않고 화면 아래 한 줄로 — 편집 영역이 그만큼 줄어 가리지 않는다.
+       이전/다음 화살표는 숨기고 아래 띠의 이전/다음 버튼(.crop-nav2)을 쓴다. layoutChrome 이 넣는 인라인 위치값은 !important 로 무시 */
+    @media (max-width: 700px) {
+        #crop-modal .crop-bar { position: static !important; visibility: visible; width: 100%; border-radius: 0;
+                                box-shadow: none; background: #141414; gap: 4px;
+                                padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+        #crop-modal .crop-btns { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+        #crop-modal .crop-nav-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        #crop-modal .crop-bar button.crop-nav2 { height: 40px; font-size: 15px; background: #555; border-color: #888; }
+        #crop-modal .crop-bar button { height: 34px; font-size: 12px; padding: 0 4px; border-radius: 6px; }
+        #crop-modal .crop-info { height: auto; font-size: 11px; -webkit-line-clamp: 1; }
+        #crop-modal .crop-nav { display: none; }
+        #crop-modal .crop-index { top: 20px; bottom: auto !important; right: 64px; }
+        #crop-modal .crop-label { top: 20px; bottom: auto; max-width: calc(100% - 170px) !important; }
+        #crop-modal .crop-ai-badge { top: 64px; font-size: 11px; padding: 3px 8px; }   /* 좌상단은 파일명 자리 → 편집 영역 위쪽 모서리 */
+        /* 편집 영역을 위 파일명·순번·닫기 줄 아래에서 시작(2026-11-05) — 이미지가 그만큼 아래로 내려온다 */
+        #crop-modal .crop-stage { margin-top: 56px; }
+    }
 </style>
 <div id="crop-modal" aria-hidden="true">
   <div class="crop-panel">
     <div class="crop-stage">
         <div class="crop-edit" id="crop-edit"></div>
+        <img class="crop-origin-view" id="crop-origin-view" alt="원본">
     </div>
     <button type="button" class="crop-x" id="crop-x-btn" title="닫기 (Esc)"><i class="fas fa-times"></i></button>
     <button type="button" class="crop-nav" id="crop-prev-btn" title="이전 이미지 (←)">&#8249;</button>
     <button type="button" class="crop-nav" id="crop-next-btn" title="다음 이미지 (→)">&#8250;</button>
     <div class="crop-label" id="crop-label"></div>
+    <div class="crop-ai-badge" id="crop-ai-badge" title="AI(Real-ESRGAN)로 확정한 이미지 — 원본으로 되돌리면 사라짐">AI 업스케일</div>
     <div class="crop-index" id="crop-index"></div>
     <div class="crop-bar" id="crop-bar">
+        <div class="crop-nav-row"><button type="button" class="crop-nav2" id="crop-prev2-btn">‹ 이전</button><button type="button" class="crop-nav2" id="crop-next2-btn">다음 ›</button></div>
         <span class="crop-info" id="crop-info">불러오는 중...</span>
         <div class="crop-btns">
             <button type="button" class="primary" id="crop-save-btn" disabled title="Space / Enter">확정(덮어쓰기)</button>
             <button type="button" class="ai" id="crop-ai-btn" disabled title="Shift+Space / Shift+Enter — AI(Real-ESRGAN)로 깨끗하게 정리해 저장(확대·축소 모두), 약 5~10초">AI로 확정</button>
+            <button type="button" id="crop-rotate-btn" disabled title="시계 방향 90° (R) · 반시계 Shift+R">회전 ↻</button>
+            <button type="button" class="crop-origin-toggle" id="crop-origin-toggle" style="visibility:hidden;" title="원본/현재 전환 (O)">원본 보기</button>
             <button type="button" id="crop-restore-btn" style="visibility:hidden;" title="백스페이스">원본으로 되돌리기</button>
             <button type="button" id="crop-move-btn" title="이미지 클릭과 같은 동작">refine으로 이동 ›</button>
         </div>
@@ -1463,7 +1773,38 @@
     const saveBtn = document.getElementById('crop-save-btn');
     const aiBtn = document.getElementById('crop-ai-btn');
     const restoreBtn = document.getElementById('crop-restore-btn');
-    let cropper = null, state = null, saving = false;
+    const aiBadge = document.getElementById('crop-ai-badge');
+    const originToggle = document.getElementById('crop-origin-toggle');
+    const originView = document.getElementById('crop-origin-view');
+    const rotateBtn = document.getElementById('crop-rotate-btn');
+    let cropper = null, state = null, saving = false, rotating = false;
+
+    // 원본/현재 토글(2026-10-11) — 슬라이드쇼의 원본 보기(image.js toggleSlideOrigin)와 같은 동작을 편집 창에서도.
+    // origin/ 백업이 있을 때만 버튼이 보이고, 원본을 보는 동안엔 틀이 가려지므로 확정 버튼을 잠근다.
+    function setOriginView(on) {
+        on = !!(on && state && state.ov);
+        originView.classList.toggle('on', on);
+        if (on) originView.src = `/image/images?filename=${state.enc}&dir=${dir}&origin=1&v=${state.ov}`;
+        originToggle.textContent = on ? '현재 보기' : '원본 보기';   // 누르면 바뀔 보기 이름
+        originToggle.classList.toggle('is-on', on);
+        labelEl.textContent = state ? (on ? '[원본] ' : '') + state.filename : '';
+        const ready = !!cropper && !on && !rotating;
+        saveBtn.disabled = !ready;
+        aiBtn.disabled = !ready;
+        rotateBtn.disabled = !ready;
+    }
+    function toggleOriginView() {
+        if (originToggle.style.visibility !== 'visible') return;
+        setOriginView(!originView.classList.contains('on'));
+    }
+    function resetOriginView() {
+        originView.classList.remove('on');
+        originView.removeAttribute('src');
+        originToggle.style.visibility = 'hidden';   // 자리는 남겨 둔다(패널 크기 고정)
+        originToggle.textContent = '원본 보기';
+        originToggle.classList.remove('is-on');
+    }
+    originToggle.onclick = toggleOriginView;
 
     // 출력 크기 = 화면에 보이는 자르기 틀의 실제 픽셀 크기(CSS px × 화면 배율)를 3:4 배수로 맞춘 값
     function outUnit() {
@@ -1472,8 +1813,8 @@
     }
     function payload(preview, ai) {
         const d = cropper.getData(true);    // 원본(회전 반영) 픽셀 좌표
-        return { dir: 'move', filename: state.filename, box: { x: d.x, y: d.y, w: d.width, h: d.height },
-                 unit: outUnit(), preview: !!preview, ai: !!ai };
+        return { dir, filename: state.filename, box: { x: d.x, y: d.y, w: d.width, h: d.height },
+                 unit: outUnit(), preview: !!preview, ai: !!ai, rotate: state.rot || 0 };   // box 는 돌린 이미지 기준
     }
     // 화살표·버튼 패널을 지금 틀 위치에 맞춰 배치한다(틀이 움직이거나 크기가 바뀔 때마다 = updateInfo 때마다).
     // [‹] [틀] [›] [패널] — 패널이 화면 오른쪽에 안 들어가면 우하단 고정(docked).
@@ -1525,6 +1866,7 @@
         layoutChrome();
         const d = cropper.getData(true), u = outUnit();
         info.textContent = (state && state.notice ? state.notice + ' · ' : '')
+            + (state && state.rot ? `회전 ${state.rot}° · ` : '')
             + `영역 ${d.width}×${d.height} → 저장 ${RATIO_W * u}×${RATIO_H * u} (${RATIO_W}:${RATIO_H})`
             + (RATIO_W * u > d.width ? ' · 확대' : '');
     }
@@ -1537,6 +1879,8 @@
     let chromeWasVisible = null;
     function hideChromeForEdit() {
         if (document.body.classList.contains('crop-editing')) return;   // 다음/이전 이미지로 넘어갈 때는 이미 숨김 상태
+        // 처음 열 때만 전체화면(image.js enterModalFullscreen) — 버튼 클릭 직후 동기 구간이라 브라우저가 허락한다
+        if (typeof enterModalFullscreen === 'function') enterModalFullscreen('crop', () => { if (modal.classList.contains('open')) close(); });
         const bar = document.querySelector('[data-auto-hide="true"]');
         chromeWasVisible = bar ? !bar.classList.contains('chrome-hidden') : null;
         if (bar) { bar.classList.add('chrome-hidden'); bar.classList.remove('chrome-visible'); }
@@ -1556,8 +1900,10 @@
     }
     function close() {
         modal.classList.remove('open');
+        if (typeof exitModalFullscreen === 'function') exitModalFullscreen('crop');
         [bar, prevBtn, nextBtn].forEach(el => el.classList.remove('placed'));
         restoreChrome();
+        resetOriginView();
         teardown();
         state = null;
     }
@@ -1568,7 +1914,7 @@
         const enc = thumb.dataset.filename || thumb.alt;     // urlencode 된 상대경로
         let v = '';
         try { v = new URL(thumb.dataset.src || thumb.src, location.href).searchParams.get('v') || ''; } catch (e) { /* noop */ }
-        return `/image/images?filename=${enc}&dir=move&original=1` + (v ? `&v=${v}` : '');
+        return `/image/images?filename=${enc}&dir=${dir}&original=1` + (v ? `&v=${v}` : '');
     }
     // 다음/이전 원본을 미리 받아 둔다(최근 몇 장만 유지) → 넘길 때 기다림 없이 바로 뜬다
     const preloaded = new Map();
@@ -1576,17 +1922,42 @@
         if (preloaded.has(url)) return preloaded.get(url);
         const p = new Promise((resolve, reject) => {
             const im = new Image();
-            im.onload = () => resolve(im);
+            // 받기만 하면 화면에 붙일 때 디코딩(큰 원본은 수십~수백 ms)을 또 기다린다 — 미리 디코딩까지 해 둔다
+            im.onload = () => {
+                const decoded = im.decode ? im.decode().catch(() => {}) : Promise.resolve();
+                decoded.then(() => resolve(im));
+            };
             im.onerror = reject;
             im.src = url;
         });
         preloaded.set(url, p);
         p.catch(() => preloaded.delete(url));
-        while (preloaded.size > 6) preloaded.delete(preloaded.keys().next().value);
+        while (preloaded.size > 8) preloaded.delete(preloaded.keys().next().value);
         return p;
     }
-    function prefetchNeighbors(item) {
-        [findNext(item), findPrev(item)].forEach(it => { if (it) preload(originalUrl(it)).catch(() => {}); });
+    // 앞으로는 PREFETCH_AHEAD 장, 뒤로는 1장. 현재 + 앞 3 + 뒤 1 = 5 라 preloaded(최대 8) 안에 들어간다.
+    // 2026-11-15: 앞 3장을 1 → 2 → 3 순서대로 하나씩(앞 것을 다 받고 디코딩한 뒤 다음) 받는다 — 한꺼번에 받으면 대역폭을
+    //   나눠 바로 다음 장이 늦게 끝난다. 그새 다른 이미지로 넘어가면(token) 멈춘다(새 이미지 기준으로 다시 시작).
+    const PREFETCH_AHEAD = 3;
+    async function prefetchNeighbors(item, token) {
+        let it = item;
+        for (let i = 0; i < PREFETCH_AHEAD; i++) {
+            it = findNext(it);
+            if (!it || token !== openToken) return;
+            try { await preload(originalUrl(it)); } catch (e) { /* 못 받은 장은 넘어가서 다음 장 */ }
+        }
+        const prev = findPrev(item);
+        if (prev && token === openToken) preload(originalUrl(prev)).catch(() => {});
+    }
+
+    // 편집 중인 이미지를 뒤 갤러리(메인 스크롤) 화면 가운데로 옮겨 둔다 — 슬라이드쇼(image.js setSlide)와 같은 방식.
+    // 이전/다음·Del 로 넘어갈 때마다 따라가서, 편집 창을 닫으면 마지막에 편집한 이미지가 바로 보인다.
+    // 편집 중엔 페이지 스크롤을 잠그지만(overflow:hidden) 코드로 옮기는 스크롤은 그대로 된다.
+    function centerInGallery(item) {
+        if (!item.isConnected || item.offsetParent === null) return;   // 숨김 #image-data 원본 등은 제외
+        const r = item.getBoundingClientRect();
+        const top = Math.max(0, window.scrollY + r.top - window.innerHeight / 2 + r.height / 2);
+        window.scrollTo({ top, behavior: 'instant' });
     }
 
     let openToken = 0;
@@ -1596,16 +1967,28 @@
         const token = ++openToken;
         const enc = thumb.dataset.filename || thumb.alt;
         const url = originalUrl(imageItem);
-        state = { item: imageItem, filename: decodeURIComponent(enc), enc };
+        if (state && state.rotUrl) URL.revokeObjectURL(state.rotUrl);   // 이미 화면에 그려진 이미지는 그대로 보인다
+        state = { item: imageItem, filename: decodeURIComponent(enc), enc, rot: 0 };
+        centerInGallery(imageItem);
         // 이 이미지에 origin/ 백업(= 한 번 이상 잘린 적 있음)이 있을 때만 '원본으로 되돌리기'를 보인다
         restoreBtn.style.visibility = 'hidden';   // 자리는 남겨 둔다(패널 크기 고정)
-        fetch(`/image/crop-info?dir=move&filename=${enc}`)
+        aiBadge.classList.remove('on');            // AI 확정 기록이 있으면 crop-info 응답 뒤 다시 켠다
+        resetOriginView();
+        fetch(`/image/crop-info?dir=${dir}&filename=${enc}`)
             .then(r => r.json())
-            .then(d => { if (token === openToken && d.has_origin) restoreBtn.style.visibility = 'visible'; })
+            .then(d => {
+                if (token !== openToken) return;
+                aiBadge.classList.toggle('on', !!d.ai);
+                if (!d.has_origin) return;
+                restoreBtn.style.visibility = 'visible';
+                state.ov = d.ov;                    // 원본 보기 URL 캐시 회피값
+                originToggle.style.visibility = 'visible';
+            })
             .catch(() => {});
         // 비교 화면·미리보기 결과만 정리하고 편집기(cropper)는 남겨 둔다 — 이미지를 바꾸는 동안 화면이 비지 않게
         saveBtn.disabled = true;               // 새 편집기가 준비되면 바로 확정할 수 있다
         aiBtn.disabled = true;
+        rotateBtn.disabled = true;
         hideChromeForEdit();
         modal.classList.add('open');
         info.textContent = opts.loadingText || '원본 불러오는 중...';
@@ -1616,6 +1999,9 @@
             return;
         }
         if (token !== openToken) return;       // 기다리는 사이 다른 이미지로 넘어감(키를 빠르게 연타)
+        // 현재 원본을 다 받았으니 편집기를 만드는 동안 다음 것들을 받기 시작한다(예전엔 편집기 완성 후에 시작해서
+        // 빠르게 넘기면 다음 원본이 아직 오는 중이었다). 현재 것과 대역폭을 다투지 않게 받은 뒤에 시작한다.
+        prefetchNeighbors(imageItem, token);
         let built;
         try {
             built = await buildEditor(url, token);
@@ -1635,9 +2021,8 @@
         if (opts.notice) state.notice = opts.notice;
         updateIndex();
         updateInfo();
-        saveBtn.disabled = false;
-        aiBtn.disabled = false;
-        prefetchNeighbors(imageItem);
+        // 확정 버튼 활성화 — 편집기가 준비되는 사이 원본 보기를 켰으면 잠근 채로 둔다(라벨의 [원본] 표시도 유지)
+        setOriginView(originView.classList.contains('on'));
     }
 
     // 틀 안을 끌어도 틀은 제자리에 두고 '뒤 이미지를 직접 끄는 것처럼' 같은 방향으로 이미지를 옮긴다 — 틀 바깥 끌기
@@ -1655,6 +2040,7 @@
             face.setPointerCapture(e.pointerId);
             face.style.cursor = 'grabbing';
             const move = (ev) => {
+                if (pinching) { lastX = ev.clientX; lastY = ev.clientY; return; }   // 두 손가락 확대 중
                 c.move(ev.clientX - lastX, ev.clientY - lastY);   // 끄는 방향 그대로(틀 바깥 끌기와 같은 방향)
                 lastX = ev.clientX;
                 lastY = ev.clientY;
@@ -1682,19 +2068,26 @@
             const dpr = window.devicePixelRatio || 1;
             const [x, y, w, h] = lc.box;
             if (!(w > 0 && h > 0)) return false;
-            let ratio = (RATIO_W * lc.unit / dpr) / w;              // 화면 px / 원본 px
-            ratio = Math.min(ratio, cont.width / w, cont.height / h);   // 화면을 넘지 않게만(꽉 찬 틀도 그대로 복원)
-            const bw = w * ratio, bh = h * ratio;
+            // 틀의 화면 크기는 처음 열 때(fitFullFrame)와 같게 — 영역(위치·크기)만 복원한다. 예전엔 저장 당시 unit 으로 틀 크기까지
+            // 복원해서, 작은 화면(모바일 주소창·여백 등)에서 저장한 기록이면 되돌릴 때 틀이 작게 열렸다.
+            let bw = cont.width, bh = bw * RATIO_H / RATIO_W;
+            if (bh > cont.height) { bh = cont.height; bw = bh * RATIO_W / RATIO_H; }
+            const ratio = Math.min(bw / w, bh / h);   // 화면 px / 원본 px
+            bw = w * ratio; bh = h * ratio;
             const left = (cont.width - bw) / 2, top = (cont.height - bh) / 2;
             const vm = c.options.viewMode;
             c.options.viewMode = 0;
+            suspendLimit = true;
             c.zoomTo(ratio);
             c.setCanvasData({ left: left - x * ratio, top: top - y * ratio });
             c.setCropBoxData({ left, top, width: bw, height: bh });
+            suspendLimit = false;
             c.options.viewMode = vm;
+            limitCanvas(c, c.container);   // c.container = 이미지를 담은 부모 = crop-layer
             updateInfo();
             return true;
         } catch (e) {
+            suspendLimit = false;
             console.error(e);
             return false;
         }
@@ -1718,14 +2111,52 @@
             const cw = nw * ratio, ch = nh * ratio;
             const vm = c.options.viewMode;
             c.options.viewMode = 0;
+            suspendLimit = true;
             c.zoomTo(ratio);
             c.setCanvasData({ left: (cont.width - cw) / 2, top: (cont.height - ch) / 2, width: cw, height: ch });
             c.setCropBoxData({ left: (cont.width - bw) / 2, top: (cont.height - bh) / 2, width: bw, height: bh });
+            suspendLimit = false;
             c.options.viewMode = vm;
             return true;
         } catch (e) {
+            suspendLimit = false;
             console.error(e);
             return false;
+        }
+    }
+
+    // 이미지 위치·크기 제한(viewMode 0 위에 직접 건다). 이미지는 가로·세로 중 최소 한쪽은 틀을 덮는다(= 이미지 전체가
+    // 틀에 딱 들어가는 크기까지만 축소). 이미지가 틀보다 크면 그 축은 틀이 이미지 안, 작아지면(저장 때 그쪽 블러 여백)
+    // 이미지가 틀 안에서만 자유롭게 움직인다 — 세로로 긴 이미지는 좌우 여백, 가로로 긴 이미지는 위아래 여백(2026-11-28).
+    // 작아지는 순간엔 가운데로 맞춘다. 배치 중(fitFullFrame/applyFrame)엔 중간 상태를 건드리지 않도록 suspendLimit 로 끈다.
+    let suspendLimit = false, limiting = false;
+    function clampAxis(pos, size, bPos, bSize, wasSmall) {
+        if (size < bSize - 0.5) {
+            if (!wasSmall) pos = bPos + (bSize - size) / 2;            // 막 작아졌다 → 가운데
+            return Math.min(Math.max(pos, bPos), bPos + bSize - size);
+        }
+        return Math.max(Math.min(pos, bPos), bPos + bSize - size);
+    }
+    function limitCanvas(c, layer) {
+        if (suspendLimit || limiting) return;
+        limiting = true;
+        try {
+            const cv = c.getCanvasData(), b = c.getCropBoxData();
+            if (cv.height < b.height - 0.5 && cv.width < b.width - 0.5) {   // 틀이 이미지보다 커졌다(모서리 조절 등) — 이미지가 딱 들어가는 틀로
+                const w = Math.max(cv.width, cv.height * RATIO_W / RATIO_H);
+                c.setCropBoxData({ left: b.left, top: b.top, width: w, height: w * RATIO_H / RATIO_W });
+                limiting = false; limitCanvas(c, layer); return;
+            }
+            const narrow = cv.width < b.width - 0.5, low = cv.height < b.height - 0.5;
+            const left = clampAxis(cv.left, cv.width, b.left, b.width, layer._narrow);
+            const top = clampAxis(cv.top, cv.height, b.top, b.height, layer._low);
+            layer._narrow = narrow;
+            layer._low = low;
+            if (Math.abs(left - cv.left) > 0.5 || Math.abs(top - cv.top) > 0.5) c.setCanvasData({ left, top });
+        } catch (e) {
+            console.error(e);
+        } finally {
+            limiting = false;
         }
     }
 
@@ -1743,8 +2174,10 @@
             im.onload = () => {
                 if (token !== openToken) { layer.remove(); reject(new Error('stale')); return; }
                 const c = new Cropper(im, {
-                    aspectRatio: RATIO_W / RATIO_H, viewMode: 1, dragMode: 'move', autoCropArea: 1,
-                    background: false, responsive: true, zoomable: true, toggleDragModeOnDblclick: false,
+                    // viewMode 0: 이미지·틀이 서로의 밖으로 나갈 수 있다(2026-10-26 — 축소해 이미지가 틀보다 작아져도 좌상단에
+                    // 붙지 않고 자유롭게 움직인다). 틀 밖 여백은 저장 때 블러로 채워진다(서버 _pad_region).
+                    aspectRatio: RATIO_W / RATIO_H, viewMode: 0, dragMode: 'move', autoCropArea: 1,
+                    background: false, responsive: true, zoomable: true, zoomOnTouch: false, toggleDragModeOnDblclick: false,
                     // 틀 바깥만 어둡게(modal), 틀 안은 덮개 없이 원본 그대로(highlight 끔) — 틀 안이 뿌옇게 보이지 않는다.
                     // 3분할 안내선(guides)과 가운데 십자(center)는 끈다(2026-10-02 사용자 요청 — 눈금 없이 테두리만).
                     // 어둡기·테두리 색은 CSS(.cropper-modal/.cropper-view-box)
@@ -1759,11 +2192,38 @@
                         layer.classList.toggle('ratio-match', Math.abs(a - b) <= 0.005 * Math.max(a, b));
                         fitFullFrame(c);
                         attachPan(layer, c);
+                        // 틀 안 여백용 블러 배경 — 틀(.cropper-view-box) 안, 원본 복제 이미지 뒤
+                        const vb = layer.querySelector('.cropper-view-box');
+                        if (vb) {
+                            const bg = document.createElement('div');
+                            bg.className = 'crop-bg';
+                            const bgImg = document.createElement('img');
+                            bgImg.alt = '';
+                            bgImg.src = url;
+                            bg.appendChild(bgImg);
+                            vb.insertBefore(bg, vb.firstChild);
+                            layer._padBlur = () => { bgImg.style.filter = `blur(${Math.max(1, c.getCropBoxData().width * 0.03)}px)`; };
+                            layer._padBlur();
+                        }
+                        layer._ready = true;
+                        limitCanvas(c, layer);
                         resolve({ layer, c });
                     },
                     // 준비 중인(아직 안 보이는) 편집기의 이벤트는 무시한다 — 안내 문구는 화면에 보이는 편집기 기준
-                    crop: () => { if (c === cropper) updateInfo(); },
-                    zoom: () => { if (c === cropper) setTimeout(updateInfo, 0); },
+                    crop: () => { if (layer._padBlur) layer._padBlur(); if (layer._ready) limitCanvas(c, layer); if (c === cropper) updateInfo(); },
+                    zoom: (e) => {
+                        if (layer._ready && !suspendLimit) {   // applyFrame/fitFullFrame 이 배치하는 동안엔 막지 않는다
+                            // 이미지 전체가 틀에 딱 들어가는 크기(contain)보다 작게는 축소하지 못한다 — 그 한계까지만 줄인다
+                            const b = c.getCropBoxData(), im = c.getImageData();
+                            const minRatio = Math.min(b.height / im.naturalHeight, b.width / im.naturalWidth);
+                            if (e.detail.ratio < minRatio - 1e-6) {
+                                e.preventDefault();
+                                if (im.height > b.height + 0.5 && im.width > b.width + 0.5) setTimeout(() => c.zoomTo(minRatio), 0);
+                                return;
+                            }
+                        }
+                        if (c === cropper) setTimeout(updateInfo, 0);
+                    },
                 });
             };
             im.src = url;                      // preload 로 이미 받아 둔 주소라 캐시에서 바로 뜬다
@@ -1790,6 +2250,12 @@
         let next = croppableItems().find(it => itemIndex(it) > ci);
         if (!next && typeof preloadAheadOfSlide === 'function') {
             preloadAheadOfSlide(ci);
+            next = croppableItems().find(it => itemIndex(it) > ci);
+        }
+        // preloadAheadOfSlide 는 data-index 거리(ci + 열 수×2)까지만 그린다. 그 구간 타일을 move 로 옮겨
+        // DOM 에서 빠졌으면 그릴 포인터(currentIndex)가 이미 그 너머라 아무것도 안 그려 '마지막 이미지'로 오판했다.
+        // 자를 수 있는 다음 이미지가 나오거나 전부 그릴 때까지 계속 그린다.
+        while (!next && typeof renderMoreItems === 'function' && renderMoreItems()) {
             next = croppableItems().find(it => itemIndex(it) > ci);
         }
         return next;
@@ -1832,14 +2298,28 @@
                 e.preventDefault();
                 close();
                 break;
+            case 'o':
+            case 'O':
+            case 'ㅐ':   // 한글 자판 상태의 o
+                e.preventDefault();
+                if (!e.repeat) toggleOriginView();
+                break;
+            case 'r':
+            case 'R':
+            case 'ㄱ':   // 한글 자판 상태의 r
+                e.preventDefault();
+                if (!e.repeat) rotate(e.shiftKey ? -90 : 90);   // Shift = 반시계
+                break;
             case ' ':
             case 'Enter':
                 e.preventDefault();
                 if (e.repeat) break;              // 누르고 있어도 1번만
+                // 원본을 보는 중엔 틀이 가려져 있으니 저장·이동하지 않고 현재 보기로만 돌아온다
+                if (originView.classList.contains('on')) { setOriginView(false); break; }
                 // 스페이스·엔터 = 확정(덮어쓰기). 단 틀이 이미지 전체와 같으면(자를 게 없음 — 이미 3:4 로 맞춰진 이미지 등)
-                // 갤러리 클릭과 같은 'refine 으로 이동'을 한다.
+                // 갤러리 클릭과 같은 'refine 으로 이동'을 한다. refine 에선 이동 버튼이 없으니 다음 이미지로만 넘어간다.
                 if (e.shiftKey) { if (!aiBtn.disabled) aiBtn.click(); break; }   // Shift = AI로 확정
-                if (frameCoversImage()) moveBtn.click();
+                if (frameCoversImage()) { if (dir === 'refine') goNext(); else moveBtn.click(); }
                 else if (!saveBtn.disabled) saveBtn.click();
                 break;
             case 'Backspace':
@@ -1847,12 +2327,27 @@
                 // 백스페이스 = 원본으로 되돌리기(버튼이 보일 때 = origin/ 백업이 있을 때만). 누르고 있어도 1번만
                 if (!e.repeat && !restoreBtn.disabled && restoreBtn.style.visibility === 'visible') restoreBtn.click();
                 break;
+            case 'Delete':
+                e.preventDefault();
+                // refine 에서 Del = 갤러리 X 버튼과 같은 move 로 되돌리기(moveImageToPreviousStep). 누르고 있어도 1번만
+                if (!e.repeat && dir === 'refine') moveBackToMove();
+                break;
             case 'ArrowUp':
             case 'ArrowDown':
                 e.preventDefault();       // 페이지 스크롤·가운데 이미지 이동 방지
                 break;
         }
     }, true);
+
+    // 지금 이미지가 목록에서 빠지므로, 옮기기 전에 다음(없으면 이전) 이미지를 찾아 두었다가 바로 연다
+    function moveBackToMove() {
+        if (!state || typeof moveImageToPreviousStep !== 'function') return;
+        const item = state.item;
+        const target = findNext(item) || findPrev(item);
+        moveImageToPreviousStep(item);
+        if (target) open(target, { notice: 'move로 옮겼어요 ✓' });
+        else close();
+    }
 
     document.addEventListener('click', (e) => {
         const btn = e.target.closest('.crop-btn');
@@ -1866,9 +2361,48 @@
     document.getElementById('crop-x-btn').onclick = close;
     prevBtn.onclick = goPrev;
     nextBtn.onclick = goNext;
+    // 모바일 두 손가락 확대/축소(2026-11-04). 틀 안을 누르면 attachPan 이 터치를 가져가 Cropper 기본 핀치(zoomOnTouch)는
+    // 틀 바깥에서만 됐는데, 모바일에선 틀이 화면을 거의 다 채워 사실상 확대가 안 됐다. 그래서 Cropper 핀치는 끄고
+    // (zoomOnTouch:false) 화면 어디서든 두 손가락 사이 거리 비율로 zoomTo(가운데 지점 기준)한다. 핀치 중엔 attachPan 끌기를 멈춘다.
+    // 좌우 스와이프 넘기기는 한 손가락 이미지 끌기와 겹쳐 뺐다(2026-11-04 사용자) — 모바일은 아래 띠의 이전/다음 버튼.
+    let pinching = false;
+    (() => {
+        const pts = new Map();
+        let pinch = null;
+        const imgRatio = () => { const d = cropper.getImageData(); return d.width / d.naturalWidth; };
+        const two = () => { const [a, b] = [...pts.values()]; return {d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}; };
+        window.addEventListener('pointerdown', e => {
+            if (e.pointerType !== 'touch' || !modal.classList.contains('open') || !cropper) return;
+            if (e.isPrimary) { pts.clear(); pinch = null; pinching = false; }     // 새 터치 시작 — 놓친 손 뗌이 있어도 끌기가 막히지 않게
+            if (e.target.closest('.crop-bar, .crop-x, .crop-nav')) return;
+            pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+            if (pts.size === 2) { pinching = true; pinch = {d: two().d, r: imgRatio(), c: cropper}; }
+        }, true);
+        window.addEventListener('pointermove', e => {
+            const p = pts.get(e.pointerId);
+            if (!p) return;
+            p.x = e.clientX; p.y = e.clientY;
+            if (!pinch || pts.size < 2 || pinch.c !== cropper) return;
+            e.preventDefault();
+            const t = two(), rect = cropper.cropper.getBoundingClientRect();
+            cropper.zoomTo(pinch.r * t.d / pinch.d, {x: t.x - rect.left, y: t.y - rect.top});
+        }, {capture: true, passive: false});
+        const end = e => {
+            if (!pts.delete(e.pointerId)) return;
+            if (pinch && pts.size < 2) { pinch = null; if (cropper) updateInfo(); }
+            if (!pts.size) pinching = false;
+        };
+        window.addEventListener('pointerup', end, true);
+        window.addEventListener('pointercancel', end, true);
+    })();
+    document.getElementById('crop-prev2-btn').onclick = goPrev;
+    document.getElementById('crop-next2-btn').onclick = goNext;
     // 갤러리에서 이미지를 클릭했을 때와 같은 동작(moveAndRemove: refine 폴더로 이동 + 목록에서 제거)을 편집 창에서 한다.
     // 지금 이미지가 목록에서 빠지므로, 이동 전에 다음(없으면 이전) 이미지를 찾아 두었다가 바로 연다.
     const moveBtn = document.getElementById('crop-move-btn');
+    // refine 에서 이 버튼은 move_image(imagepath='refine') 라 이름과 반대로 refine → move 로 되돌린다.
+    // 되돌리기는 갤러리의 X 버튼으로 하므로 refine 에선 숨긴다(2026-10-11)
+    if (dir === 'refine') moveBtn.style.display = 'none';
     moveBtn.onclick = () => {
         if (!state || typeof moveAndRemove !== 'function') return;
         const item = state.item;
@@ -1887,11 +2421,11 @@
         info.textContent = '원본으로 되돌리는 중...';
         try {
             const res = await fetch('/image/crop-restore', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                                           body: JSON.stringify({ dir: 'move', filename: state.filename }) });
+                                                           body: JSON.stringify({ dir, filename: state.filename }) });
             const data = await res.json();
             if (!res.ok || data.status !== 'success') throw new Error(data.message || res.status);
             const thumb = state.item.querySelector('img.thumbnail');
-            const url = `/image/images?filename=${state.enc}&dir=move&v=${data.v}`;   // 새 버전값으로 캐시 회피
+            const url = `/image/images?filename=${state.enc}&dir=${dir}&v=${data.v}`;   // 새 버전값으로 캐시 회피
             if (thumb) { thumb.src = url; thumb.dataset.src = url; }
             await open(state.item);                // 새 v 가 붙은 원본 주소로 다시 불러온다
             // 마지막으로 확정했던 틀이 기록돼 있으면 같은 위치·크기·확대로 다시 씌운다 → 그 틀에서 조금만 움직여 다시 확정
@@ -1907,7 +2441,7 @@
 
     // 확정(덮어쓰기). ai=true 면 서버가 Real-ESRGAN 으로 확대해 저장한다(확대일 때만, 실패하면 일반 방식으로 저장 후 사유를 알려줌).
     async function doSave(ai) {
-        if (!cropper || saving) return;     // 확인창 없이 바로 저장(원본은 move/origin 에 보관된다)
+        if (!cropper || saving || originView.classList.contains('on')) return;     // 확인창 없이 바로 저장(원본은 move/origin 에 보관된다). 원본 보는 중엔 틀이 가려져 있어 막는다
         saving = true;
         saveBtn.disabled = true;
         aiBtn.disabled = true;
@@ -1922,7 +2456,7 @@
             if (!res.ok || data.status !== 'success') throw new Error(data.message || res.status);
             if (tick) clearInterval(tick);
             const thumb = state.item.querySelector('img.thumbnail');
-            const url = `/image/images?filename=${state.enc}&dir=move&v=${data.v}`;   // 새 버전값으로 캐시 회피
+            const url = `/image/images?filename=${state.enc}&dir=${dir}&v=${data.v}`;   // 새 버전값으로 캐시 회피
             if (thumb) { thumb.src = url; thumb.dataset.src = url; }
             // 저장된 새 파일(새 v)로 편집기를 바로 다시 연다 — 같은 창에서 바뀐 이미지를 불러온 것처럼 보이고,
             // 이어서 다시 자르면 저장된 파일 기준 좌표라 어긋나지 않는다. 새 편집기가 준비될 때까지는 지금 편집기가
@@ -1943,6 +2477,133 @@
     }
     saveBtn.onclick = () => doSave(false);
     aiBtn.onclick = () => doSave(true);
+
+    // 회전(2026-11-05) — 90° 단위. 화면은 브라우저가 돌린 사본(blob)으로 편집기를 다시 만들어, 틀·제한·블러 여백 계산이
+    // 그대로 '돌린 이미지' 기준으로 동작한다(Cropper 자체 rotate 는 이 편집기의 크기 계산과 맞지 않는다).
+    // 저장은 서버가 원본을 같은 각도로 돌린 뒤 자른다(payload.rotate) — 화면용 사본의 화질과 무관.
+    // 틀은 돌린 이미지에 처음 열 때처럼 새로 잡는다. 확정하면 돌린 결과가 파일로 저장되고 각도는 0으로 돌아온다.
+    async function rotatedSrc(url, rot) {
+        const im = await preload(url);
+        const w = im.naturalWidth, h = im.naturalHeight, swap = rot % 180 !== 0;
+        const cv = document.createElement('canvas');
+        cv.width = swap ? h : w;
+        cv.height = swap ? w : h;
+        const g = cv.getContext('2d');
+        g.translate(cv.width / 2, cv.height / 2);
+        g.rotate(rot * Math.PI / 180);         // 캔버스는 양수 = 시계 방향
+        g.drawImage(im, -w / 2, -h / 2);
+        // webp 는 투명도를 유지하고 빠르다(지원 안 하는 브라우저는 png 로 만들어 준다)
+        const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('canvas')), 'image/webp', 0.95));
+        return URL.createObjectURL(blob);
+    }
+    async function rotate(step) {
+        if (!cropper || !state || !state.url || saving || rotating || originView.classList.contains('on')) return;
+        const st = state, token = openToken;
+        const rot = ((st.rot || 0) + step + 360) % 360;
+        rotating = true;
+        setOriginView(false);                  // 버튼 잠금(rotating) 반영
+        info.textContent = '회전 중...';
+        let src = null;
+        try {
+            src = rot ? await rotatedSrc(st.url, rot) : st.url;
+            if (token !== openToken || st !== state) return;          // 그 사이 다른 이미지로 넘어감
+            const built = await buildEditor(src, token);
+            if (token !== openToken || st !== state) { built.c.destroy(); built.layer.remove(); return; }
+            const old = { c: cropper, layer: activeLayer };
+            built.layer.classList.remove('pending');
+            cropper = built.c;
+            activeLayer = built.layer;
+            if (old.c) old.c.destroy();
+            if (old.layer) old.layer.remove();
+            if (st.rotUrl) URL.revokeObjectURL(st.rotUrl);
+            st.rot = rot;
+            st.rotUrl = rot ? src : null;
+            src = null;                        // 사용 중 — 아래 finally 에서 지우지 않는다
+            st.notice = '';
+        } catch (e) {
+            if (st === state) st.notice = '회전 실패: ' + e.message;
+        } finally {
+            if (src && src !== st.url) URL.revokeObjectURL(src);
+            rotating = false;
+            // 회전 중 다른 이미지로 넘어갔어도 버튼 잠금은 풀어야 한다(open 끝의 setOriginView 는 rotating 중이라 잠근 채로 둠)
+            if (cropper) setOriginView(originView.classList.contains('on'));
+            if (st === state) updateInfo();
+        }
+    }
+    rotateBtn.onclick = () => rotate(90);
+})();
+</script>
+{% endif %}
+{% if dir == 'image2' %}
+<script>
+// AI 1차 분류(2026-11-03): refine 취향 모델로 image2 를 걸러 통과분만 move 로 옮긴다. 남은 건 사용자가 직접 본다.
+// 서버(app/image_curate.py /api/screen)는 모델을 읽기만 한다 — 판정·학습은 그대로. 이동은 기존 /image/move-image 를 쓴다.
+(function () {
+    const btn = document.getElementById('ai-screen-button');
+    if (!btn) return;
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    async function api(url, body) {
+        const r = await fetch(url, body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {});
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+        return j;
+    }
+    function statusBox() {
+        let el = document.getElementById('ai-screen-status');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'ai-screen-status';
+            el.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:10003;' +
+                'background:rgba(20,20,20,.92);color:#fff;padding:18px 24px;border-radius:10px;font-size:15px;' +
+                'max-width:90vw;text-align:center;line-height:1.6;white-space:pre-line';
+            document.body.appendChild(el);
+        }
+        return el;
+    }
+    // 2026-11-05: 버튼 한 번이면 서버가 계산 → 분류 → 통과분 move 이동까지 백그라운드로 끝낸다(중간 확인창 없음).
+    //   탭을 닫아도 서버에서 계속 진행된다. 다시 누르면 진행 중인 작업에 붙어서 상황만 보여 준다.
+    btn.addEventListener('click', async () => {
+        const panel = document.getElementById('top-menu-panel');
+        if (panel) panel.style.display = 'none';
+        if (!confirm('AI 1차 분류를 시작합니다.\n통과한 이미지는 확인 없이 바로 move 로 옮겨집니다(나머지는 image2 에 남음).\n' +
+                     '서버에서 백그라운드로 진행되므로 이 탭을 닫아도 됩니다.')) return;
+        btn.disabled = true;
+        const box = statusBox();
+        let moved = 0;
+        try {
+            box.textContent = 'AI 1차 분류 준비 중…';
+            await api('/image/curate/api/screen/run', {dir: 'image2', auto_move: true});
+            const tail = '\n\n(백그라운드 진행 — 탭을 닫아도 이동됩니다)';
+            let r;
+            for (;;) {
+                r = await api('/image/curate/api/screen?dir=image2');
+                if (!r.running) break;
+                box.textContent = '새 이미지 특징 계산 중 (GPU)\n' + (r.progress || '') + tail;
+                await sleep(2000);
+            }
+            const head = `대상 ${r.scored}장 중 통과 ${r.n_pass}장` +
+                         `\n(취향 점수 미달 ${r.n_high_p} · refine 과 다른 종류 ${r.n_low_sim}, 겹칠 수 있음` +
+                         (r.missing ? ` · 계산 안 된 ${r.missing}장 제외` : '') + `)`;
+            let m = await api('/image/curate/api/screen/move');
+            if (!m.running && !r.n_pass) { box.remove(); alert(`AI 1차 분류 결과\n${head}\n\n옮길 이미지가 없습니다.`); return; }
+            while (m.running) {
+                box.textContent = `${head}\n\nmove 로 이동 중 ${m.moved + m.n_fail}/${m.total}` + (m.n_fail ? ` (실패 ${m.n_fail})` : '') + tail;
+                await sleep(1500);
+                m = await api('/image/curate/api/screen/move');
+            }
+            moved = m.moved;
+            box.remove();
+            if (m.n_fail) console.warn('AI 1차 분류 이동 실패', m.fail);
+            alert(`AI 1차 분류 결과\n${head}\n\nmove 로 ${m.moved}장 이동` + (m.n_fail ? `, 실패 ${m.n_fail}장\n예: ${m.fail.slice(0, 3).join('\n')}` : '') +
+                  (m.error ? `\n오류: ${m.error}` : ''));
+        } catch (e) {
+            const b = document.getElementById('ai-screen-status'); if (b) b.remove();
+            alert('AI 1차 분류 오류: ' + e.message);
+        } finally {
+            btn.disabled = false;
+            if (moved) location.reload();
+        }
+    });
 })();
 </script>
 {% endif %}

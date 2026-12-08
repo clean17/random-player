@@ -1,28 +1,30 @@
 import os
 import re
 import json
+import threading
 import pandas as pd
 from datetime import datetime
 
-from flask import Blueprint, render_template, jsonify, request, send_file, send_from_directory, session, url_for, redirect, Response, stream_with_context
+from flask import Blueprint, current_app, render_template, jsonify, request, send_file, send_from_directory, session, url_for, redirect, Response, stream_with_context
 from flask_login import login_required, current_user
 from app.repository.stocks.StockDTO import StockDTO
 from app.repository.stocks.stocks import merge_daily_interest_stocks, get_interest_stocks, get_interest_stocks_info, \
-    update_stock_list, get_stock_list, delete_delisted_stock, update_interest_stock_graph, \
+    update_stock_list, get_stock_list, delete_delisted_stock, delist_stock, update_interest_stock_graph, \
     update_interest_stock_graph_bulk, \
     update_interest_stock_list_close, upsert_favorite_stocks, get_favorite_stocks, get_favorite_stocks_info_api, \
     get_favorite_stocks_latest, \
     update_low_stock_graph, update_interest_stock_close_correctly_list, find_stocks_by_name_prefix, \
     upsert_reserved_stocks, get_reserved_stocks, clear_reserved_stocks, \
-    mark_stock_viewed, get_viewed_stocks, get_logo_urls_by_codes
+    mark_stock_viewed, get_viewed_stocks, get_logo_urls_by_codes, get_interest_stock_dates
 from app.repository.users.users import find_user_by_username
 import time
+from utils.toss_openapi import get_quotes
 from utils.request_toss_api import request_stock_overview_with_toss_api, request_stock_info_with_toss_api, \
     request_stock_volume_and_amount, request_stock_category, get_trading_amounts
 from job.batch_runner import predict_stock_graph
 from config.config import settings
 from auto_trading.kiwoom_api import get_holdings_and_summary, get_holdings, get_account_credentials, \
-    get_current_price_and_name, get_current_prices, get_deposit, get_unfilled_orders, cancel_order, env_path, KIWOOM_ENV, VALID_ENVS, \
+    get_current_price_and_name, get_current_prices, get_nxt_quotes, is_nxt_premarket, get_deposit, get_unfilled_orders, cancel_order, env_path, KIWOOM_ENV, VALID_ENVS, \
     get_stock_audit_info_map, get_market_index_rates, get_usd_krw_rate, is_autobuy_enabled, set_autobuy_enabled
 from auto_trading.kiwoom_trailing_stop import get_trade_history, get_pnl_summary, get_asset_based_pnl, manual_buy, manual_sell, manual_cancel_order, \
     manual_cancel_all_orders, order_accepted, _held_business_days as _legacy_business_days
@@ -155,7 +157,11 @@ def get_interesting_stocks():
     data = request.json
     date = data.get("date")
     target = data.get("target") or 'interest'
-    stocks = get_interest_stocks(date, date, "normal", target_value=target)
+    try:
+        stocks = get_interest_stocks(date, date, "normal", target_value=target)
+    except ValueError as e:
+        # 2026-12-02: 지원하지 않는 target(예: 'interestv2' 오타)은 서버 오류가 아니라 잘못된 요청이다 — 500 대신 400
+        return {"status": "error", "message": str(e)}, 400
     return stocks
 
 @stock.route("/interest/data/fire", methods=["POST"])
@@ -164,8 +170,23 @@ def get_interesting_stocks_info():
     date = data.get("date")
     endDate = data.get("endDate", datetime.today())
     target_value = data.get("target") or 'interest'
-    stocks = get_interest_stocks_info(date, endDate, target_value=target_value)
+    try:
+        stocks = get_interest_stocks_info(date, endDate, target_value=target_value)
+    except ValueError as e:   # 지원하지 않는 target — 서버 오류가 아니라 잘못된 요청(400)
+        return {"status": "error", "message": str(e)}, 400
     return _attach_live_change_rate(stocks)
+
+@stock.route("/interest/data/dates", methods=["GET"])
+@login_required
+def get_interest_data_dates():
+    """실시간(kind=today)·저점매수(kind=low, rule) 탭에 데이터가 있는 날짜(YYYYMMDD) 목록, 오름차순 —
+    달력 옆 ◀ ▶ 버튼이 데이터 있는 이전/다음 날짜로 건너뛰는 데 쓴다(2026-11-29)."""
+    kind = request.args.get('kind') or 'today'
+    if kind == 'low':
+        return jsonify(get_interest_stock_dates("low", rule=request.args.get('rule') or None))
+    if kind == 'today':
+        return jsonify(get_interest_stock_dates("normal", target_value='interest'))
+    return jsonify({"error": f"지원하지 않는 kind: {kind}"}), 400
 
 @stock.route("/interest/data/low", methods=["POST"])
 def get_low_stocks():
@@ -317,23 +338,193 @@ def get_predict_stocks_data():
     return jsonify(rows)
 
 
+# 2026-12-02: 추천종목 탭 'AI 추천 종목' 표 — 국장 LGBM 매수 신호(트랙 A, F:\lgbm_stocks) 중 기준일에
+# 아직 보유 기간(신호일 다음 거래일부터 horizon=10거래일) 안에 있는 종목. 관찰 목록(트랙 B)은 매수 신호가
+# 아니라서 넣지 않는다. 가격은 정규장 종가 — 9/14 이후 pkl 종가는 20:00 애프터마켓 마지막 체결가라서
+# (AutoSales.py utils.PRESERVE_COLS 주석). 1순위 kr_regular_session.csv의 reg_close, 2순위 종가 × 정규장종가비율,
+# 둘 다 없는 날(오늘 장중 등)은 pkl 종가 그대로.
+# 목표 도달은 모델 라벨과 같이 '종가가 신호가 × (1+목표%) 이상인 날이 있었나'로 본다(고가 아님).
+_KR_REG_SESSION_CSV = r"C:\my-project\AutoSales.py\data\kr_regular_session.csv"
+_kr_reg_close_cache = {"mtime": None, "map": {}}
+
+
+def _kr_reg_close_map():
+    """(종목코드, 날짜) → 정규장 종가. job/backfill_kr_official_close.py가 키움 분봉으로 채우는 캐시.
+    pkl의 정규장종가비율은 백필 뒤에 pkl 종가가 다시 수집되면 어긋난다(078350 2026-12-01: 정규장 21,500,
+    백필 때 종가 22,100 → 비율 0.9729, 이후 종가 22,000으로 재수집 → 22,000 × 0.9729 = 21,403).
+    그래서 이 캐시 값을 먼저 쓰고, 없는 날만 비율로 계산한다. 파일이 바뀔 때만 다시 읽는다."""
+    try:
+        mtime = os.path.getmtime(_KR_REG_SESSION_CSV)
+    except OSError:
+        return {}
+    if _kr_reg_close_cache["mtime"] != mtime:
+        try:
+            df = pd.read_csv(_KR_REG_SESSION_CSV, usecols=["code", "date", "reg_close"], dtype={"code": str})
+            df = df[pd.to_numeric(df["reg_close"], errors="coerce") > 0]
+            _kr_reg_close_cache["map"] = {(c, pd.Timestamp(d)): float(v)
+                                          for c, d, v in zip(df["code"], df["date"], df["reg_close"])}
+            _kr_reg_close_cache["mtime"] = mtime
+        except Exception as e:
+            print(f"[stock] 정규장 종가 캐시 읽기 실패: {e}")
+            return _kr_reg_close_cache["map"]
+    return _kr_reg_close_cache["map"]
+
+
+def _lgbm_active_signal_row(directory, filename, parsed, ref_ts, pkl_cache, reg_map):
+    side = _read_lgbm_sidecar(directory, filename)
+    horizon = int(side.get("horizon") or 10)
+    target_pct = side.get("threshold_pct")
+    code = parsed["stock_code"]
+    if code not in pkl_cache:
+        path = os.path.join(_LGBM_PICKLE_DIR_MAP["kr"], f"{code}.pkl")
+        try:
+            pkl_cache[code] = pd.read_pickle(path) if os.path.isfile(path) else None
+        except Exception as e:
+            print(f"[stock] AI 추천 종목 pkl 읽기 실패 ({code}): {e}")
+            pkl_cache[code] = None
+    df = pkl_cache[code]
+    if df is None or df.empty or "종가" not in df.columns:
+        return None
+    close = pd.to_numeric(df["종가"], errors="coerce")
+    close = close[~close.index.duplicated(keep="last")]
+    if "정규장종가비율" in df.columns and not df.index.has_duplicates:
+        # 비율이 부동소수라 원 단위가 어긋난다(19450.0 × 0.99… = 19449.99…) — 반올림
+        close = (close * pd.to_numeric(df["정규장종가비율"], errors="coerce").fillna(1.0)).round(0)
+    reg = pd.Series({ts: reg_map.get((code, ts)) for ts in close.index}, dtype=float)
+    close = reg.where(reg.notna(), close)   # 캐시 값 우선(위 _kr_reg_close_map 주석)
+    close = close[(close.notna()) & (close > 0)]
+    sig_ts = pd.Timestamp(parsed["date_raw"])
+    after = close[(close.index > sig_ts) & (close.index <= ref_ts)]
+    elapsed = len(after)
+    if elapsed > horizon:
+        return None   # 보유 기간이 끝난 신호
+    signal_price = float(close.loc[sig_ts]) if sig_ts in close.index else side.get("current_price")
+    upto = close[close.index <= ref_ts]
+    current_price = float(upto.iloc[-1]) if len(upto) else None
+    row = dict(parsed)
+    row.update({
+        "signal_price": signal_price,
+        "current_price": current_price,
+        "current_date": upto.index[-1].strftime("%Y-%m-%d") if len(upto) else None,
+        "target_pct": target_pct,
+        "target_price": signal_price * (1 + target_pct / 100) if signal_price and target_pct is not None else None,
+        "elapsed": elapsed,
+        "horizon": horizon,
+        "ret_pct": (current_price / signal_price - 1) * 100 if signal_price and current_price else None,
+        "max_ret_pct": (float(after.max()) / signal_price - 1) * 100 if signal_price and elapsed else None,
+        "hit_date": None,
+    })
+    if signal_price and target_pct is not None and elapsed:
+        hit = after[after >= signal_price * (1 + target_pct / 100)]
+        if len(hit):
+            row["hit_date"] = hit.index[0].strftime("%Y-%m-%d")
+    return row
+
+
+# 2026-12-02: 추천종목 탭 지수 바 — 과거 날짜를 보고 있을 때 그날의 코스피/코스닥/원달러 종가·등락률.
+# 키움엔 일별 지수/환율 조회 쓰임이 없어 네이버 모바일 증권 일별 시세 API를 쓴다(구 finance.naver.com 일별 페이지는 410로 종료됨).
+# 한 번 받은 날짜는 변하지 않으므로(장 마감 후) 과거 날짜는 길게 캐시한다. 오늘은 이 엔드포인트를 쓰지 않는다.
+_MKT_HIST_URLS = {
+    'kospi': 'https://m.stock.naver.com/api/index/KOSPI/price?pageSize=60&page={page}',
+    'kosdaq': 'https://m.stock.naver.com/api/index/KOSDAQ/price?pageSize=60&page={page}',
+    'usdkrw': 'https://api.stock.naver.com/marketindex/exchange/FX_USDKRW/prices?pageSize=60&page={page}',
+}
+_MKT_HIST_CACHE = {}          # (key, 'YYYY-MM-DD') -> {'price','rate'}  — 못 찾은 날짜(휴장)는 None
+_MKT_HIST_LOCK = threading.Lock()
+
+
+def _mkt_hist_lookup(key, date_iso):
+    """key 시리즈에서 date_iso 이하 가장 가까운 거래일의 종가/등락률(비율). 페이지는 최신순이라 필요한 만큼만 넘긴다."""
+    import requests as _rq
+    ck = (key, date_iso)
+    with _MKT_HIST_LOCK:
+        if ck in _MKT_HIST_CACHE:
+            return _MKT_HIST_CACHE[ck]
+    num = lambda s: float(str(s).replace(',', ''))
+    found = None
+    for page in range(1, 9):   # 60개 x 8 = 약 2년치까지
+        rows = _rq.get(_MKT_HIST_URLS[key].format(page=page), headers={'User-Agent': 'Mozilla/5.0'}, timeout=6).json()
+        if not rows:
+            break
+        for r in rows:   # 최신순
+            if r.get('localTradedAt') and r['localTradedAt'] <= date_iso:
+                found = {'date': r['localTradedAt'], 'price': num(r['closePrice']),
+                         'rate': num(r['fluctuationsRatio']) / 100.0}
+                break
+        if found:
+            break
+    with _MKT_HIST_LOCK:
+        _MKT_HIST_CACHE[ck] = found
+    return found
+
+
+@stock.route("/interest/data/market-index-history", methods=["GET"])
+@login_required
+def get_market_index_history():
+    """date(YYYYMMDD) 기준 코스피/코스닥/원달러 종가·등락률. 휴장일이면 그 이전 마지막 거래일 값(응답의 date로 알 수 있음)."""
+    d = (request.args.get('date') or '').strip()
+    if not re.fullmatch(r'\d{8}', d):
+        return {"status": "error", "message": "date(YYYYMMDD) 필요"}, 400
+    date_iso = f"{d[:4]}-{d[4:6]}-{d[6:]}"
+    out = {}
+    for key in ('kospi', 'kosdaq', 'usdkrw'):
+        try:
+            out[key] = _mkt_hist_lookup(key, date_iso)
+        except Exception as e:   # 표시용 부가 정보 — 한 종류가 실패해도 나머지는 준다
+            print(f"[stock] 지수 이력 조회 실패 ({key}, {date_iso}): {e}")
+            out[key] = None
+    return jsonify({"date": date_iso, **out})
+
+
+@stock.route("/interest/data/predict/active", methods=["GET"])
+@login_required
+def get_predict_active_kr():
+    """date(YYYYMMDD, 비우면 오늘) 기준 보유 기간 안의 국장 AI 매수 신호. 신호일 최신순 → 확률순."""
+    from app.image import LGBM_DIR_MAP  # 순환 import 방지를 위해 함수 안에서 지연 import
+    date_str = (request.args.get("date") or datetime.now().strftime("%Y%m%d")).replace("-", "")
+    ref_ts = pd.Timestamp(date_str)
+    directory = LGBM_DIR_MAP.get("kr")
+    if not directory or not os.path.isdir(directory):
+        return jsonify({"date": date_str, "rows": []})
+    # 보유 10거래일 + 연휴 여유. 이보다 오래된 파일은 pkl을 읽기 전에 거른다.
+    oldest = (ref_ts - pd.Timedelta(days=30)).strftime("%Y%m%d")
+    rows, pkl_cache, reg_map = [], {}, _kr_reg_close_map()
+    for filename in os.listdir(directory):
+        if filename.lower().endswith(".json"):
+            continue
+        parsed = _parse_lgbm_filename(filename)
+        if not parsed or not (oldest <= parsed["date_raw"] <= date_str):
+            continue
+        row = _lgbm_active_signal_row(directory, filename, parsed, ref_ts, pkl_cache, reg_map)
+        if row:
+            rows.append(row)
+    rows.sort(key=lambda r: (r["date_raw"], r["proba"]), reverse=True)
+    return jsonify({"date": date_str, "rows": rows})
+
+
 @stock.route("/interest/data/picks", methods=["GET", "POST"])
 @login_required
 def get_interest_stock_picks_data():
-    """관심종목 추천(규칙기반 점수/라벨, 점수 임계값 통과 시 최대 15개 가변). 평일 09:30~20:00
+    """관심종목 추천(규칙기반 점수/라벨, 점수 임계값 통과 시 최대 10개 가변). 평일 09:30~20:30
     5분마다 job/interest_stock_picks.py가 생성해둔 결과를 그대로 읽어서 반환 — 이 요청에서
     직접 계산하지 않는다(비용 있는 조회라 스케줄 잡에서만 생성).
 
     date(YYYYMMDD 또는 YYYY-MM-DD, GET 쿼리스트링 또는 POST JSON body): 비우면 지금까지의
     최신 결과(latest.json), 넘기면 그 날짜에 생성된 것 중 마지막 결과를 반환한다
     (2026-09-21 날짜 검색 추가 — load_picks_for_date 참고)."""
-    from job.interest_stock_picks import load_latest_picks, load_picks_for_date  # 순환 import 방지를 위해 함수 안에서 지연 import
+    # 2026-11-29: 그날 15:20 이후엔 15:20 회차를 확정 목록으로, 이후 변경분은 after_close로(load_display_picks).
+    from job.interest_stock_picks import load_latest_picks, load_display_picks  # 순환 import 방지를 위해 함수 안에서 지연 import
     date_str = request.args.get('date')
     if not date_str and request.method == 'POST':
         date_str = (request.get_json(silent=True) or {}).get('date')
+    if not date_str:
+        today = datetime.now().strftime('%Y%m%d')
+        today_result = load_display_picks(today)
+        if today_result is not None:
+            return jsonify(today_result)
     if date_str:
         date_str = date_str.replace('-', '')
-        result = load_picks_for_date(date_str)
+        result = load_display_picks(date_str)
         if result is None:
             return jsonify({"generated_at": None, "picks": [], "disclaimer": None, "date": date_str})
         return jsonify(result)
@@ -341,6 +532,15 @@ def get_interest_stock_picks_data():
     if result is None:
         return jsonify({"generated_at": None, "picks": [], "disclaimer": None})
     return jsonify(result)
+
+@stock.route("/interest/data/picks/dates", methods=["GET"])
+@login_required
+def get_interest_stock_picks_dates():
+    """추천 결과 파일이 있는 날짜(YYYYMMDD) 목록, 오름차순 — 달력 옆 ◀ ▶ 버튼이 데이터 있는
+    이전/다음 영업일로 건너뛰는 데 쓴다(2026-11-29)."""
+    from job.interest_stock_picks import list_picks_dates  # 순환 import 방지를 위해 함수 안에서 지연 import
+    return jsonify(list_picks_dates())
+
 
 _LOGO_HOST = "static.toss.im"
 _LOGO_PX = 28        # 엑셀 셀에 들어갈 로고 한 변(px)
@@ -477,7 +677,27 @@ def export_interest_picks_excel():
 @stock.route("/interest/view", methods=["GET"])
 @login_required
 def get_view_of_interesting_stocks():
-    return render_template("interesting_stocks.html", version=int(time.time()))
+    # 2026-11-29: 달력 기본값을 '마지막 정규장 날짜'로 — 화면이 공휴일을 건너뛸 수 있게 KRX 휴장일을 넘긴다
+    from auto_trading.kiwoom_api import KRX_HOLIDAYS
+    krx_holidays = sorted(d.strftime('%Y%m%d') for d in KRX_HOLIDAYS)
+    return render_template("interesting_stocks.html", version=int(time.time()), krx_holidays=krx_holidays)
+
+
+@stock.route("/scheduler/info", methods=["GET"])
+@login_required
+def get_scheduler_info():
+    """관심종목 화면 '스케줄러' 탭(2026-11-29): 주식 관련 잡의 실행 시각·하는 일·영향 파일, pkl 구조.
+    서버 내부 경로가 들어 있어 게스트에겐 막는다. 내용은 job/scheduler_catalog.py 참고.
+    2026-12-03 '하루 흐름' 시각화 추가하며 공통 응답(app/response.py)으로 이전: data.item = 카탈로그 전체."""
+    from app.response import item, fail
+    if _is_guest():
+        return fail("권한 없음", 403)
+    try:
+        from job.scheduler_catalog import build_scheduler_info
+        return item(build_scheduler_info())
+    except Exception as e:
+        print(f'[scheduler/info] {e}')
+        return fail(str(e), 500)
 
 
 @stock.route("/update", methods=["POST"])
@@ -505,11 +725,41 @@ def delete_delisted_stock_stocks():
     return {"status": "success", "result": "200"}, 200
 
 
+# 2026-12-02: 0_periodically_fetch_stock_data가 '정상 거래 중이던 종목의 시세가 2거래일 이상 끊김'을 상장폐지로 간주해 호출한다.
+# /delisted-stock과 같은 방식(로그인 없이 배치에서 호출)이라 국장(kor) 6자리 종목코드만 받는다.
+@stock.route("/delist-stock", methods=["POST"])
+def delist_stock_route():
+    code = str((request.get_json(silent=True) or {}).get("stock_code") or "").strip()
+    if not re.fullmatch(r"\d{6}", code):
+        return {"status": "error", "message": "stock_code(6자리) 필요"}, 400
+    try:
+        n = delist_stock(code)
+    except Exception as e:
+        return {"status": "error", "message": str(e)}, 500
+    print(f"[stock] 상장폐지 간주 제거: {code} ({n}행)")
+    return {"status": "success", "updated": n}, 200
+
+
 @stock.route("/<nation>", methods=["GET"])
 def get_stocks(nation):
     return get_stock_list(nation)
 
-# 종목명 검색 > productCode
+# 관심종목 화면 폴링용 시세 (2026-10-30, 공식 Open API) — {codes:[...]} -> {code: {name, price, amount}}
+# 비공식 /info·/amount(productCode 기반)를 대체한다. 한 번에 최대 200종목.
+@stock.route("/quotes", methods=["POST"])
+def get_stock_quotes():
+    codes = (request.json or {}).get('codes') or []
+    codes = [c for c in dict.fromkeys(str(c) for c in codes) if re.fullmatch(r"[0-9A-Za-z.\-]{1,10}", c)][:200]
+    if not codes:
+        return jsonify({})
+    try:
+        return jsonify(get_quotes(codes))
+    except Exception as e:
+        current_app.logger.error(f"[TOSS OPENAPI] quotes 실패: {e}")
+        return jsonify({"error": "TOSS_OPENAPI_ERROR"}), 502
+
+
+# 종목명 검색 > productCode (비공식 API — 2026-10-30부터 막혀 있음, 프런트는 /quotes를 쓴다)
 @stock.route("/info", methods=["POST"])
 def get_realtime_price():
     data = request.json
@@ -680,6 +930,50 @@ def _req_env(from_json: bool = False):
     if raw not in VALID_ENVS:
         raise ValueError(f"env는 {'/'.join(VALID_ENVS)} 중 하나여야 합니다: {raw!r}")
     return raw
+
+
+# ── 대시보드 조회 공유 캐시 (2026-10-09) ─────────────────────────────────────
+# '내 계좌' 화면은 브라우저마다 3초(장외 60초)마다 holdings/orders를 부르고, 그때마다 캐시 없는
+# 키움 호출(kt00018·ka10075·kt00001·ka10075)이 4건씩 나간다. 브라우저 수에 비례해 늘어나는데,
+# kiwoom_api의 레이트리밋은 실전/모의 구분 없는 프로세스 전역 예산이라 모의 화면을 여러 개 띄워도
+# 실전 v8_exit/트레일링 청산 호출이 그 대기열 뒤로 밀린다. 같은 env 결과를 TTL 동안 공유하고
+# 만료 시엔 한 스레드만 조회하게 해서(나머지는 그 결과를 기다려 씀) 브라우저 수와 무관하게
+# 호출량을 브라우저 1개 수준으로 고정한다. TTL을 새로고침 주기(3초)보다 짧게 둬서 화면이 1개면
+# 지금과 똑같이 매번 새로 받는다. 주문/취소 직후엔 _dash_cache_invalidate()로 바로 비운다.
+# ⚠️ 대시보드 전용이다 — 매매 로직(kiwoom_api 함수 직접 호출)에는 캐시가 끼지 않는다.
+_DASH_CACHE_TTL = 2.0
+_DASH_CACHE = {}           # (name, env) -> (ts, value)
+_DASH_CACHE_LOCKS = {}     # (name, env) -> Lock (조회 single-flight)
+_DASH_CACHE_GUARD = threading.Lock()
+
+
+def _dash_key(name, env):
+    return (name, env or KIWOOM_ENV)
+
+
+def _dash_cached(name, env, fetch):
+    key = _dash_key(name, env)
+    with _DASH_CACHE_GUARD:
+        hit = _DASH_CACHE.get(key)
+        if hit and time.time() - hit[0] < _DASH_CACHE_TTL:
+            return hit[1]
+        lock = _DASH_CACHE_LOCKS.setdefault(key, threading.Lock())
+    with lock:
+        with _DASH_CACHE_GUARD:   # 기다리는 동안 다른 스레드가 받아왔으면 그걸 쓴다
+            hit = _DASH_CACHE.get(key)
+            if hit and time.time() - hit[0] < _DASH_CACHE_TTL:
+                return hit[1]
+        value = fetch()           # 예외는 캐시하지 않고 그대로 올린다
+        with _DASH_CACHE_GUARD:
+            _DASH_CACHE[key] = (time.time(), value)
+        return value
+
+
+def _dash_cache_invalidate(env):
+    env_key = env or KIWOOM_ENV
+    with _DASH_CACHE_GUARD:
+        for key in [k for k in _DASH_CACHE if k[1] == env_key]:
+            del _DASH_CACHE[key]
 
 
 @stock.route("/kiwoom/envs", methods=["GET"])
@@ -858,7 +1152,8 @@ def _legacy_holding_state(pos, avg_price, cur_price, env=None):
     rate = cur / avg - 1.0
     peak_rate = pos.get('peak_rate')
     was_armed = peak_rate is not None and peak_rate >= legacy_exit.TRAIL_ACTIVATE_RATE
-    stop_level = legacy_exit.ARMED_GIVEBACK_STOP if was_armed else legacy_exit.STOP_LOSS_RATE
+    # 2026-11-14: 손절선도 env별(모의 -20% / 실전 -6%) — max_hold_days_for와 같은 이유로 env 기준 재계산
+    stop_level = legacy_exit.ARMED_GIVEBACK_STOP if was_armed else legacy_exit.stop_loss_rate_for(env)
     stop_px = avg * (1.0 + stop_level)
     return {
         'type': 'legacy',
@@ -885,16 +1180,29 @@ def _day_change_rate_from_pkl(stk_cd):
     그대로** 쓴다 — 이러면 장중엔 자동으로 '오늘(진행중) vs 어제'가 되고, 장마감 후부터
     다음 거래일 pkl이 갱신되기 전까지는 자동으로 '방금 마감된 세션 vs 그 전날'이 유지된다
     (다른 증권사 앱들이 마감 후에도 그날 등락률을 계속 보여주는 것과 같은 동작 — 시간으로
-    구분선을 긋지 않고 '데이터가 실제로 갱신됐는가'로 자연히 구분된다)."""
+    구분선을 긋지 않고 '데이터가 실제로 갱신됐는가'로 자연히 구분된다).
+
+    2026-11-29: 분모를 '직전 행 종가'에서 '기준가'(직전 행의 정규장 종가)로 바꿨다. KRX 애프터마켓
+    (2026-09-14~) 이후 pkl 종가는 20:00 마지막 체결가라, 마지막 두 종가를 그대로 나누면 20:00 가격끼리
+    비교가 된다(241710 11/27: 122,400 / 134,000 = -8.66%). 기준가 = 종가 × 정규장종가비율
+    (AutoSales 2_finding이 그날 행을 쓰고 random-player 20:40 job이 비율을 채운다) → 122,400 / 128,000 = -4.38%.
+    비율이 없는 행(9/14 이전 등)은 종가 = 정규장 종가라 1.0으로 본다."""
     try:
         if not stk_cd:
             return None
-        d = v8_strategy._load_daily(stk_cd)
-        if d is None or len(d) < 2:
+        path = os.path.join(v8_strategy.PKL_DIR, stk_cd + '.pkl')
+        if not os.path.exists(path):
             return None
-        close = d['close']
-        prev_close = float(close.iloc[-2])
-        return float(close.iloc[-1]) / prev_close - 1.0 if prev_close > 0 else None
+        df = pd.read_pickle(path)
+        if not isinstance(df, pd.DataFrame) or len(df) < 2 or '종가' not in df.columns:
+            return None
+        df = df[~df.index.duplicated(keep='last')].sort_index()
+        close = pd.to_numeric(df['종가'], errors='coerce')
+        ratio = (pd.to_numeric(df['정규장종가비율'], errors='coerce').fillna(1.0)
+                 if '정규장종가비율' in df.columns else pd.Series(1.0, index=df.index))
+        cur = float(close.iloc[-1])
+        base = float(close.iloc[-2]) * float(ratio.iloc[-2])
+        return cur / base - 1.0 if base > 0 and cur > 0 else None
     except Exception:
         return None
 
@@ -925,88 +1233,117 @@ def get_kiwoom_holdings():
         return {"status": "error",
                 "message": f"계좌 정보가 설정되지 않음 (env={env or KIWOOM_ENV})"}, 500
     try:
-        holdings, summary = get_holdings_and_summary(acnt_no, acnt_pwd, env)
-        # 청산상태(보유일/트리거까지 남은 정도) — v8이 산 종목은 v8 규칙, 그 외(모의 fire 전량 +
-        # 실전에서 v8이 안 산 잔존 종목)는 레거시 트레일링 엔진 규칙을 쓴다(2026-08-28, 모의투자엔
-        # 이게 전부라 이걸 안 붙이면 청산상태 칸이 항상 비어 있었다). 둘 다 상태 파일에 없으면 None.
-        v8pos = _load_v8_positions(env)
-        legacy_pos = _load_legacy_positions(env)
-        # 종목 아이콘용 로고 — stocks 테이블에 있으면 그걸 쓰고, 없으면 프론트에서
-        # 토스 증권 아이콘(https://static.toss.im/png-icons/securities/icn-sec-fill-{code}.png)으로
-        # 폴백한다(2026-08-28). DB 조회 1건으로 일괄 처리.
-        logo_urls = get_logo_urls_by_codes([h.get('stk_cd') for h in holdings if h.get('stk_cd')])
-        # 투자경고/관리종목/거래정지 등 배지 표시용 (2026-09-02, ka10099 실측 — 실계좌
-        # 011090/057540 관리종목, 모의계좌 417840 투자주의로 확인됨). '정상'이면 표시 안 함.
-        audit_map = get_stock_audit_info_map(env)
-        # 오늘 거래대금 (2026-09-07) — kt00018엔 없는 값이라 토스 캔들 API에서 따로 받아온다.
-        # 60초 캐시라 실패해도(get()이 빈 dict 반환) 화면은 그대로 '-'로 표시될 뿐 안 죽는다.
-        trde_amt_map = get_trading_amounts(
-            [h.get('stk_cd') for h in holdings if h.get('stk_cd')])
-        for h in holdings:
-            code = h.get('stk_cd')
-            v8p = v8pos.get(code)
-            exit_state = _v8_holding_state(v8p, h.get('cur_price')) if v8p else None
-            if exit_state is None:
-                lp = legacy_pos.get(code)
-                if lp:
-                    exit_state = _legacy_holding_state(lp, h.get('avg_price'), h.get('cur_price'), env)
-            h['v8'] = exit_state
-            h['logo_url'] = logo_urls.get(code)
-            h['audit_info'] = _audit_badge(code, audit_map)
-            h['trde_amt'] = trde_amt_map.get(code)
-            # 2026-08-28: kt00018의 pred_close_pric(전일종가)이 cur_prc와 항상 똑같이 와서
-            # (실측 확인 — 키움 API 쪽 결함으로 보임) day_change_rate가 매번 0%로 나왔다.
-            # 2026-09-02 재확인: 지금은 pred_close_pric이 실제 전일종가와 정확히 일치하고
-            # cur_prc와도 정상적으로 다르다 — 그 결함이 지금은 재현 안 됨(개장 직후 특정
-            # 종목의 "전일종가 고착" 현상과 관련됐을 가능성). API 값을 쓰면 3초 새로고침마다
-            # 실시간으로 갱신되는 장점이 있으니, pred_close가 cur_prc와 실제로 다를 때만
-            # (=결함이 없을 때만) API 값을 쓰고, 혹시 둘이 같아지면(결함 재발 의심) pkl
-            # 기반 계산으로 자동 폴백한다.
-            # 2026-09-23 추가: 192650 실사고 — pred_close_pric이 cur_prc와 "완전히 같지는
-            # 않지만"(8530 vs 8540) 실제 전일종가(8140)와도 다른, 그냥 틀린 값을 준 사례가
-            # 나왔다. 위 동일 비교로는 못 잡는 변종 결함이라, 아예 장이 열려있지 않을 때는
-            # (가격이 안 움직이니 API 실시간성의 이점도 없다) pred_close_pric을 안 믿고
-            # 무조건 pkl 기준으로 계산한다. 장중에는 기존 로직(완전 일치일 때만 폴백) 유지 —
-            # 그때는 3초 새로고침 실시간성이 더 중요하고, 이 변종이 장중에도 나타나는지는
-            # 아직 확인된 바 없다.
-            pred_close = h.get('pred_close')
-            cur_price = h.get('cur_price')
-            if not v8_strategy.is_market_open() or not (pred_close and cur_price and pred_close != cur_price):
-                h['day_change_rate'] = _day_change_rate_from_pkl(h.get('stk_cd'))
-        asset_pnl = get_asset_based_pnl(summary['total_asset'], env)
-        # 2026-08-28: 원래 "1회 투입금(ALLOC=8%) 참고값"으로 넣었었는데, 사용자가 원한 건
-        # 그게 아니라 "지금 실제 미체결 매수 주문에 얼마가 걸려있는지"였다 — 그 돈은 평가금(체결
-        # 전이라 안 잡힘)에도 보유현금(ord_alow_amt는 이미 이만큼 빼고 남은 값)에도 안 보여서
-        # 따로 보여줘야 한다. 매수 주문만 카운트(매도 미체결은 종목을 묶지 현금을 안 묶는다).
-        try:
-            unfilled = get_unfilled_orders(acnt_no, acnt_pwd, env=env)
-            summary['pending_order_amount'] = sum(
-                float(o.get('ord_pric_num') or 0) * int(o.get('oso_qty_num') or 0)
-                for o in unfilled if '매수' in str(o.get('io_tp_nm') or '')
-            )
-        except Exception as e:
-            print(f'미체결 매수주문 금액 계산 실패: {e}')
-            summary['pending_order_amount'] = None
-        # 예수금은 kt00018 에 없어서 별도 조회(kt00001). 없으면 화면이 죽지 않게 None 으로 넘긴다.
-        # 2026-08-27: 실패 시 1회 재시도 — 순간적인 레이트리밋/타임아웃이면 이걸로 대부분
-        # 넘어간다. 재시도까지 실패하면 프론트가 '총자산-평가금액' 근사식으로 대체 표시하던
-        # 시절이 있었는데, 그 근사식은 계좌가 거의 풀 투자 상태일 때 부호가 뒤집혀 없던
-        # 미수금처럼(오늘 모의계좌 -50만원 오표시) 보이는 게 이미 확인된 결함이라 지금은
-        # 프론트에서 그 폴백을 쓰지 않는다(interesting_stocks.html renderMyStocksSummary 참고).
-        try:
-            summary['deposit'] = get_deposit(acnt_no, acnt_pwd, env)
-        except Exception as de:
-            print(f'예수금 조회 실패, 재시도: {de}')
-            try:
-                summary['deposit'] = get_deposit(acnt_no, acnt_pwd, env)
-            except Exception as de2:
-                print(f'예수금 조회 재시도도 실패: {de2}')
-                summary['deposit'] = None
+        payload = _dash_cached('holdings', env, lambda: _build_holdings_payload(env, acnt_no, acnt_pwd))
     except Exception as e:
         print(e)
         return {"status": "error", "message": str(e)}, 500
-    return jsonify({"holdings": holdings, "summary": summary, "asset_pnl": asset_pnl,
-                    "env": env or KIWOOM_ENV})
+    return jsonify(payload)
+
+
+def _build_holdings_payload(env, acnt_no, acnt_pwd):
+    """/kiwoom/holdings 응답 본문. 예외는 그대로 올린다(라우트가 500으로 변환, 캐시 안 됨)."""
+    holdings, summary = get_holdings_and_summary(acnt_no, acnt_pwd, env)
+    # 2026-11-27: 08:00~09:00 은 kt00018(KRX)이 전일종가에 고정돼 NXT 프리마켓 가격과 어긋난다
+    # (241710: 화면 128,000 / 실제 131,000). 이 시간대엔 NXT 시세(_NX)로 현재가·손익·등락률을 덮어쓴다 —
+    # 표시 전용(청산 로직은 별도 경로). 요약(총평가·총자산)은 KRX 기준 그대로라 행 합계와 다를 수 있다.
+    # 조회 실패 시 KRX 값을 그대로 둔다.
+    if holdings and is_nxt_premarket():
+        try:
+            nxt = _dash_cached('nxt_quotes', env,
+                               lambda: get_nxt_quotes([h['stk_cd'] for h in holdings if h.get('stk_cd')], env=env))
+        except Exception as e:
+            print(f'[WARN] NXT 시세 조회 실패 — KRX 값 유지: {e}')
+            nxt = {}
+        for h in holdings:
+            q = nxt.get(h.get('stk_cd'))
+            if not q:
+                continue
+            h['cur_price_krx'] = h['cur_price']
+            h['cur_price'] = q['cur']
+            h['profit_rate'] = q['cur'] / h['avg_price'] - 1.0 if h['avg_price'] > 0 else h['profit_rate']
+            h['pnl'] = (q['cur'] - h['avg_price']) * h['qty']   # 수수료·세금 미반영(추정)
+            h['day_change_rate'] = q['rate']
+            h['price_src'] = 'NXT'
+    # 청산상태(보유일/트리거까지 남은 정도) — v8이 산 종목은 v8 규칙, 그 외(모의 fire 전량 +
+    # 실전에서 v8이 안 산 잔존 종목)는 레거시 트레일링 엔진 규칙을 쓴다(2026-08-28, 모의투자엔
+    # 이게 전부라 이걸 안 붙이면 청산상태 칸이 항상 비어 있었다). 둘 다 상태 파일에 없으면 None.
+    v8pos = _load_v8_positions(env)
+    legacy_pos = _load_legacy_positions(env)
+    # 종목 아이콘용 로고 — stocks 테이블에 있으면 그걸 쓰고, 없으면 프론트에서
+    # 토스 증권 아이콘(https://static.toss.im/png-icons/securities/icn-sec-fill-{code}.png)으로
+    # 폴백한다(2026-08-28). DB 조회 1건으로 일괄 처리.
+    logo_urls = get_logo_urls_by_codes([h.get('stk_cd') for h in holdings if h.get('stk_cd')])
+    # 투자경고/관리종목/거래정지 등 배지 표시용 (2026-09-02, ka10099 실측 — 실계좌
+    # 011090/057540 관리종목, 모의계좌 417840 투자주의로 확인됨). '정상'이면 표시 안 함.
+    audit_map = get_stock_audit_info_map(env)
+    # 오늘 거래대금 (2026-09-07) — kt00018엔 없는 값이라 토스 캔들 API에서 따로 받아온다.
+    # 60초 캐시라 실패해도(get()이 빈 dict 반환) 화면은 그대로 '-'로 표시될 뿐 안 죽는다.
+    trde_amt_map = get_trading_amounts(
+        [h.get('stk_cd') for h in holdings if h.get('stk_cd')])
+    for h in holdings:
+        code = h.get('stk_cd')
+        v8p = v8pos.get(code)
+        exit_state = _v8_holding_state(v8p, h.get('cur_price')) if v8p else None
+        if exit_state is None:
+            lp = legacy_pos.get(code)
+            if lp:
+                exit_state = _legacy_holding_state(lp, h.get('avg_price'), h.get('cur_price'), env)
+        h['v8'] = exit_state
+        h['logo_url'] = logo_urls.get(code)
+        h['audit_info'] = _audit_badge(code, audit_map)
+        h['trde_amt'] = trde_amt_map.get(code)
+        # 2026-08-28: kt00018의 pred_close_pric(전일종가)이 cur_prc와 항상 똑같이 와서
+        # (실측 확인 — 키움 API 쪽 결함으로 보임) day_change_rate가 매번 0%로 나왔다.
+        # 2026-09-02 재확인: 지금은 pred_close_pric이 실제 전일종가와 정확히 일치하고
+        # cur_prc와도 정상적으로 다르다 — 그 결함이 지금은 재현 안 됨(개장 직후 특정
+        # 종목의 "전일종가 고착" 현상과 관련됐을 가능성). API 값을 쓰면 3초 새로고침마다
+        # 실시간으로 갱신되는 장점이 있으니, pred_close가 cur_prc와 실제로 다를 때만
+        # (=결함이 없을 때만) API 값을 쓰고, 혹시 둘이 같아지면(결함 재발 의심) pkl
+        # 기반 계산으로 자동 폴백한다.
+        # 2026-09-23 추가: 192650 실사고 — pred_close_pric이 cur_prc와 "완전히 같지는
+        # 않지만"(8530 vs 8540) 실제 전일종가(8140)와도 다른, 그냥 틀린 값을 준 사례가
+        # 나왔다. 위 동일 비교로는 못 잡는 변종 결함이라, 아예 장이 열려있지 않을 때는
+        # (가격이 안 움직이니 API 실시간성의 이점도 없다) pred_close_pric을 안 믿고
+        # 무조건 pkl 기준으로 계산한다. 장중에는 기존 로직(완전 일치일 때만 폴백) 유지 —
+        # 그때는 3초 새로고침 실시간성이 더 중요하고, 이 변종이 장중에도 나타나는지는
+        # 아직 확인된 바 없다.
+        pred_close = h.get('pred_close')
+        cur_price = h.get('cur_price')
+        if h.get('price_src') == 'NXT':
+            pass   # 위에서 NXT 기준가 대비 등락률을 이미 계산했다(pkl 마지막 두 행은 이 시간대에 의미 없음)
+        elif not v8_strategy.is_market_open() or not (pred_close and cur_price and pred_close != cur_price):
+            h['day_change_rate'] = _day_change_rate_from_pkl(h.get('stk_cd'))
+    asset_pnl = get_asset_based_pnl(summary['total_asset'], env)
+    # 2026-08-28: 원래 "1회 투입금(ALLOC=8%) 참고값"으로 넣었었는데, 사용자가 원한 건
+    # 그게 아니라 "지금 실제 미체결 매수 주문에 얼마가 걸려있는지"였다 — 그 돈은 평가금(체결
+    # 전이라 안 잡힘)에도 보유현금(ord_alow_amt는 이미 이만큼 빼고 남은 값)에도 안 보여서
+    # 따로 보여줘야 한다. 매수 주문만 카운트(매도 미체결은 종목을 묶지 현금을 안 묶는다).
+    try:
+        unfilled = _dash_cached('unfilled', env, lambda: get_unfilled_orders(acnt_no, acnt_pwd, env=env))
+        summary['pending_order_amount'] = sum(
+            float(o.get('ord_pric_num') or 0) * int(o.get('oso_qty_num') or 0)
+            for o in unfilled if '매수' in str(o.get('io_tp_nm') or '')
+        )
+    except Exception as e:
+        print(f'미체결 매수주문 금액 계산 실패: {e}')
+        summary['pending_order_amount'] = None
+    # 예수금은 kt00018 에 없어서 별도 조회(kt00001). 없으면 화면이 죽지 않게 None 으로 넘긴다.
+    # 2026-08-27: 실패 시 1회 재시도 — 순간적인 레이트리밋/타임아웃이면 이걸로 대부분
+    # 넘어간다. 재시도까지 실패하면 프론트가 '총자산-평가금액' 근사식으로 대체 표시하던
+    # 시절이 있었는데, 그 근사식은 계좌가 거의 풀 투자 상태일 때 부호가 뒤집혀 없던
+    # 미수금처럼(오늘 모의계좌 -50만원 오표시) 보이는 게 이미 확인된 결함이라 지금은
+    # 프론트에서 그 폴백을 쓰지 않는다(interesting_stocks.html renderMyStocksSummary 참고).
+    try:
+        summary['deposit'] = get_deposit(acnt_no, acnt_pwd, env)
+    except Exception as de:
+        print(f'예수금 조회 실패, 재시도: {de}')
+        try:
+            summary['deposit'] = get_deposit(acnt_no, acnt_pwd, env)
+        except Exception as de2:
+            print(f'예수금 조회 재시도도 실패: {de2}')
+            summary['deposit'] = None
+    return {"holdings": holdings, "summary": summary, "asset_pnl": asset_pnl,
+            "env": env or KIWOOM_ENV}
 
 
 @stock.route("/kiwoom/history", methods=["GET"])
@@ -1059,7 +1396,8 @@ def get_kiwoom_orders():
         return {"status": "error",
                 "message": f"계좌 정보가 설정되지 않음 (env={env or KIWOOM_ENV})"}, 500
     try:
-        raw = get_unfilled_orders(acnt_no, acnt_pwd, env=env)
+        # holdings와 같은 미체결 조회(ka10075)를 공유한다 — _DASH_CACHE 주석 참고
+        raw = _dash_cached('unfilled', env, lambda: get_unfilled_orders(acnt_no, acnt_pwd, env=env))
     except Exception as e:
         print(e)
         return {"status": "error", "message": str(e)}, 500
@@ -1227,6 +1565,7 @@ def post_kiwoom_buy():
     try:
         env = _req_env(from_json=True)
         result = manual_buy(stk_cd, int(qty) if qty else None, env=env)
+        _dash_cache_invalidate(env)   # 주문 직후 새로고침이 2초 묵은 보유/미체결을 받지 않게
     except ValueError as e:
         return {"status": "error", "message": str(e)}, 400
     except Exception as e:
@@ -1252,6 +1591,7 @@ def post_kiwoom_sell():
     try:
         env = _req_env(from_json=True)
         result = manual_sell(stk_cd, int(qty), env=env)
+        _dash_cache_invalidate(env)
     except ValueError as e:
         return {"status": "error", "message": str(e)}, 400
     except Exception as e:
@@ -1279,6 +1619,7 @@ def post_kiwoom_cancel_order():
     try:
         env = _req_env(from_json=True)
         result = manual_cancel_order(stk_cd, ord_no, side, int(qty), env=env)
+        _dash_cache_invalidate(env)
     except ValueError as e:
         return {"status": "error", "message": str(e)}, 400
     except Exception as e:
@@ -1307,6 +1648,7 @@ def post_kiwoom_cancel_all_orders():
     try:
         env = _req_env(from_json=True)
         result = manual_cancel_all_orders(env=env, side=side or None)
+        _dash_cache_invalidate(env)
     except ValueError as e:
         return {"status": "error", "message": str(e)}, 400
     except Exception as e:

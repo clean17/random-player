@@ -8,14 +8,30 @@
     <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
     <script src="https://unpkg.com/quill-markdown-shortcuts/dist/quill.markdown-shortcuts.js"></script>
     <script src="/static/js/common.js?v={{ version }}"></script>
+    <script src="/static/js/post_markdown.js?v={{ version }}"></script>
     <link rel="stylesheet" href="/static/css/style.css?v={{ version }}">
     <link rel="stylesheet" href="/static/css/post.css?v={{ version }}">
+    <style>
+        body.page-post-view .post-content.ql-editor.is-plain-text {
+            white-space: pre-wrap !important;
+        }
+        body.page-post .post-action-btn.post-mark-btn.is-on {
+            background: #fef3c7 !important;
+            color: #92400e !important;
+            border-color: #fcd34d !important;
+        }
+        body.page-post .post-action-btn.post-pin-btn.is-on {
+            background: #fee2e2 !important;
+            color: #b91c1c !important;
+            border-color: #fca5a5 !important;
+        }
+    </style>
 </head>
 <body class="page-post app-page page-post-view">
 
 <div class="top-bar" data-auto-hide="true">
     <div class="back app-header__left">
-        <a href="/posts" class="app-back">Back</a>
+        <a href="/posts" class="app-back" data-post-list-link>Back</a>
     </div>
     <div class="app-title">Post</div>
     <div class="logout app-user-menu app-header__right post-view-actions">
@@ -45,14 +61,26 @@
     </div>-->
     <div class="form-group textarea-wrapper">
         <div class="post-content-wrapper">
-            <button type="button" class="copy-btn" id="copy-post-text">내용 복사</button>
+            <div class="post-content-tools">
+                {# 마크다운으로 판별된 글에서만 post_markdown.js 가 보이게 한다 #}
+                <button type="button" class="copy-btn md-toggle-btn" id="toggle-post-md" aria-pressed="false" hidden>MD 보기</button>
+                <button type="button" class="copy-btn" id="copy-post-text">내용 복사</button>
+            </div>
 <!--        <pre name="content" id="content" readonly>{{ post.content or ''}}</pre>-->
-            <div class="post-content ql-editor">{{ post.content|safe }}</div>
+            {# Quill 도입 전 글은 평문(또는 <p> 하나) 안에 \r\n 으로 줄을 나눠 저장돼 있어서, 뷰 화면의 white-space: normal 에
+               줄바꿈이 먹힌다. Quill 이 저장한 HTML 에는 원시 \n 이 없으므로(<pre> 내부 제외) \n 유무로 구분한다. #}
+            <div class="post-content ql-editor{{ ' is-plain-text' if '\n' in (post.content or '') else '' }}">{{ post.content|safe }}</div>
         </div>
 
     </div>
     <div class="form-actions post-bottom-actions">
-        <button type="button" class="btn-secondary" onclick="window.location.href='/posts'">목록으로</button>
+        <button type="button" class="btn-secondary" onclick="goPostList()">목록으로</button>
+        <button type="button" class="post-action-btn post-mark-btn{{ ' is-on' if is_bookmarked else '' }}" id="bookmark-post"
+                data-on="{{ '1' if is_bookmarked else '0' }}" aria-label="즐겨찾기" aria-pressed="{{ 'true' if is_bookmarked else 'false' }}">{{ '★' if is_bookmarked else '☆' }}</button>
+        {% if is_admin %}
+        <button type="button" class="post-action-btn post-mark-btn post-pin-btn{{ ' is-on' if is_pinned else '' }}" id="pin-post"
+                data-on="{{ '1' if is_pinned else '0' }}" aria-pressed="{{ 'true' if is_pinned else 'false' }}">{{ '공지 해제' if is_pinned else '공지' }}</button>
+        {% endif %}
         {% if post.user_id == user.id %}
         <button type="button" class="post-action-btn post-action-edit" onclick="window.location.href='/posts/{{ post.public_id }}/edit'">수정</button>
         <button type="button" class="post-action-btn post-action-delete" id="delete-post">삭제</button>
@@ -60,6 +88,7 @@
     </div>
 </div>
 <script src="/static/js/ui_chrome.js?v={{ version }}"></script>
+<script src="/static/js/post_list_nav.js?v={{ version }}"></script>
 </body>
 <script>
     const deletePostBtn = document.getElementById('delete-post');
@@ -159,8 +188,8 @@
                     headers: {"Content-Type": "application/json"},
                     timeout: 3000 // 3초 초과시 자동 reject
                 }).then(async res => {
-                    if ("true" === res.data.result) {
-                        window.location.replace("/posts");
+                    if (res.data.success) {
+                        goPostList(true);
                     }
                 }).catch(error => {
                     throw error; // 기타 에러는 그대로 던짐
@@ -168,7 +197,53 @@
             }
         })
 
+        // 즐겨찾기/공지 토글: 서버 응답의 on 값으로만 버튼 상태를 갱신
+        function bindMarkToggle(btn, url, render) {
+            btn?.addEventListener('click', () => {
+                if (btn.disabled) return;
+                btn.disabled = true;
+                const next = btn.dataset.on !== '1';
+                axios.post(url, {on: next}, {
+                    headers: {"Content-Type": "application/json"},
+                    timeout: 3000
+                }).then(res => {
+                    if (!res.data.success) return;
+                    const on = !!res.data.data.on;
+                    btn.dataset.on = on ? '1' : '0';
+                    btn.classList.toggle('is-on', on);
+                    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                    btn.textContent = render(on);
+                }).catch(err => {
+                    console.error(err);
+                    showDebugToast(err.response?.data?.error?.message || '처리에 실패했습니다.');
+                }).finally(() => {
+                    btn.disabled = false;
+                });
+            });
+        }
+        bindMarkToggle(document.getElementById('bookmark-post'), "/posts/{{ post.public_id }}/bookmark", on => on ? '★' : '☆');
+        bindMarkToggle(document.getElementById('pin-post'), "/posts/{{ post.public_id }}/pin", on => on ? '공지 해제' : '공지');
+
+        // 마크다운으로 판별된 글은 처음부터 렌더링해서 보여주고 원문 보기 버튼을 띄운다(원문 선택은 글마다 기억) — static/js/post_markdown.js
+        PostMarkdown.init({
+            content: editor,
+            button: document.getElementById('toggle-post-md'),
+            postId: '{{ post.public_id }}',
+        });
+
         copyBtn?.addEventListener('click', async () => {
+            // MD 보기 중이면 렌더링 결과가 아니라 마크다운 원문을 복사한다
+            if (PostMarkdown.isOn()) {
+                try {
+                    await navigator.clipboard.writeText(PostMarkdown.source());
+                    copyBtn.textContent = '복사됨!';
+                    setTimeout(() => (copyBtn.textContent = '내용 복사'), 1000);
+                } catch (err) {
+                    console.error(err);
+                    showDebugToast('복사에 실패했습니다.');
+                }
+                return;
+            }
             // editor가 HTML을 갖고 있는 경우 (DB 원본을 editor.innerHTML로 넣었다면)
             const html = editor.innerHTML || editor.innerText || editor.textContent || '';
             const text = htmlToPlainCode(html);

@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="/static/css/style.css?v={{ version }}">
     <link rel="stylesheet" href="/static/css/interest_stocks.css?v={{ version }}">
     <link rel="stylesheet" href="/static/css/carousel.css?v={{ version }}">
+    <link rel="stylesheet" href="/static/css/close_button.css?v={{ version }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"> <!-- 닫기 X 아이콘(fa-times) -->
     <style>
         /* .btn-main/.btn-secondary 배경색은 원래 post.css가 정의하는데 이 페이지는 post.css를
            안 불러온다. 배경색이 없으면 style.css의 범용 button 규칙(기본 #0056b3, 호버
@@ -48,12 +50,131 @@
         .ms-env-note.is-live { color: #d93025; font-weight: 600; }
         /* 2026-09-15: 모의투자 애프터마켓 가격 미갱신 안내 — 경고보다는 약한 톤(주황) */
         .ms-env-note.is-stale-hint { color: #b8860b; font-weight: 600; }
+        /* 2026-11-29: 보유 목록 아래 등락률 계산법 안내 */
+        .ms-calc-note { font-size: 11px; color: #888; margin: 4px 2px 0; line-height: 1.5; }
+
+        /* 2026-11-29: 스케줄러 탭 */
+        .sch-meta { font-size: 12px; color: #6b7280; margin: 0 0 8px; }
+        .sch-meta .warn { color: #d93025; font-weight: 600; }
+        .sch-filter { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+        .sch-filter input { height: 32px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 6px; min-width: 220px; }
+        .sch-group-title { font-size: 15px; font-weight: 700; margin: 20px 0 6px; }
+        #tab-scheduler table.table td, #tab-scheduler table.table th { vertical-align: top; font-size: 13px; white-space: normal; }
+        /* 공통 .table은 min-width 720px·nowrap이라 설명 칸이 화면 밖으로 밀린다 — 이 탭은 줄바꿈하고 폭을 고정 비율로 */
+        #tab-scheduler table.sch-jobs-table { min-width: 0; table-layout: fixed; }
+        #tab-scheduler .sch-jobs-table col.c-title { width: 30%; }
+        #tab-scheduler .sch-jobs-table col.c-when { width: 26%; }
+        #tab-scheduler .sch-jobs-table col.c-next { width: 13%; }
+        #tab-scheduler .sch-jobs-table col.c-last { width: 17%; }
+        #tab-scheduler .sch-jobs-table col.c-proc { width: 14%; }
+        #tab-scheduler .sch-func { word-break: break-all; }
+        #tab-scheduler #sch-pkl-sample td, #tab-scheduler #sch-pkl-sample th { white-space: nowrap; }
+        #tab-scheduler .sch-row { cursor: pointer; }
+        #tab-scheduler .sch-row:hover td { background: #f8fafc; }
+        #tab-scheduler .sch-title { font-weight: 600; }
+        #tab-scheduler .sch-func { font-size: 11px; color: #9ca3af; font-family: Consolas, monospace; }
+        #tab-scheduler .sch-when div + div { margin-top: 2px; }
+        #tab-scheduler .sch-proc { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: #3730a3; white-space: nowrap; }
+        #tab-scheduler .sch-proc.mock { background: #fef3c7; color: #92400e; }
+        #tab-scheduler .sch-ok { color: #15803d; }
+        #tab-scheduler .sch-fail { color: #d93025; font-weight: 600; }
+        #tab-scheduler .sch-running { color: #b45309; font-weight: 600; }
+        #tab-scheduler .sch-muted { color: #9ca3af; }
+        #tab-scheduler .sch-detail td { background: #f9fafb; padding: 10px 14px; }
+        #tab-scheduler .sch-detail dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0; }
+        #tab-scheduler .sch-detail dt { color: #6b7280; font-weight: 600; }
+        #tab-scheduler .sch-detail dd { margin: 0; word-break: break-all; }
+        #tab-scheduler .sch-detail ul { margin: 0; padding-left: 16px; }
+        #tab-scheduler code { font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
+        #tab-scheduler .sch-notes { margin: 0 0 10px; padding-left: 18px; font-size: 13px; color: #374151; line-height: 1.6; }
+        #tab-scheduler .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        /* 2026-12-03: 하루 흐름 타임라인 */
+        #tab-scheduler .sch-flow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
+        #tab-scheduler .sch-days { display: flex; flex-wrap: wrap; gap: 4px; }
+        #tab-scheduler .sch-day { height: 28px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 14px; background: #fff; font-size: 12px; cursor: pointer; }
+        #tab-scheduler .sch-day.on { background: #1f2937; border-color: #1f2937; color: #fff; }
+        #tab-scheduler .sch-day.wkend { color: #b91c1c; }
+        #tab-scheduler .sch-day.on.wkend { color: #fecaca; }
+        #tab-scheduler .sch-zoom { font-size: 12px; color: #374151; display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
+        #tab-scheduler .sch-tl-wrap { overflow-x: auto; margin: 0 0 6px; }
+        #tab-scheduler .sch-tl { min-width: 760px; font-size: 12px; }
+        #tab-scheduler .sch-tl-row, #tab-scheduler .sch-tl-axis { display: grid; grid-template-columns: 230px 1fr; align-items: stretch; }
+        #tab-scheduler .sch-tl-row { cursor: pointer; border-left: 3px solid transparent; }
+        #tab-scheduler .sch-tl-row:hover { background: #f8fafc; }
+        #tab-scheduler .sch-tl-label { padding: 3px 8px 3px 4px; line-height: 1.3; overflow: hidden; }
+        #tab-scheduler .sch-tl-label .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #tab-scheduler .sch-tl-label small { display: block; color: #9ca3af; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #tab-scheduler .sch-tl-track { position: relative; min-height: 26px; border-bottom: 1px solid #f1f3f5;
+            background-image: linear-gradient(to right, #e5e7eb 1px, transparent 1px); background-size: calc(100% / var(--hours)) 100%; }
+        #tab-scheduler .sch-tl-axis .sch-tl-track { min-height: 18px; background: none; border-bottom: 1px solid #d1d5db; }
+        #tab-scheduler .sch-tl-axis .sch-tl-track span { position: absolute; bottom: 2px; transform: translateX(-50%); color: #6b7280; font-size: 11px; }
+        #tab-scheduler .sch-tl-group { font-weight: 700; font-size: 12px; padding: 8px 4px 2px; color: #374151; border-bottom: 1px solid #e5e7eb; }
+        #tab-scheduler .sch-tl-group i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+        #tab-scheduler .sch-mkt { position: absolute; top: 0; bottom: 0; background: rgba(107, 114, 128, .08); pointer-events: none; }
+        #tab-scheduler .sch-now { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid #ef4444; pointer-events: none; z-index: 2; }
+        #tab-scheduler .sch-mk { position: absolute; top: 6px; bottom: 6px; width: 3px; margin-left: -1px; border-radius: 1px; }
+        #tab-scheduler .sch-mk.rng { margin-left: 0; opacity: .55; min-width: 3px; }
+        #tab-scheduler .sch-tl-row.is-sel { background: #eef2ff; border-left-color: #4f46e5; }
+        #tab-scheduler .sch-tl-row.is-sel .t { font-weight: 700; }
+        #tab-scheduler .sch-tl-row.is-up { background: #fff7ed; border-left-color: #f59e0b; }
+        #tab-scheduler .sch-tl-row.is-down { background: #eff6ff; border-left-color: #3b82f6; }
+        #tab-scheduler .sch-tl-row.is-dim { opacity: .3; }
+        #tab-scheduler .sch-key { display: inline-block; padding: 0 6px; border-radius: 3px; border-left: 3px solid; }
+        #tab-scheduler .sch-key.up { background: #fff7ed; border-color: #f59e0b; }
+        #tab-scheduler .sch-key.down { background: #eff6ff; border-color: #3b82f6; }
+        #tab-scheduler .sch-off { font-size: 12px; margin: 2px 0 10px; }
+        /* 공통 button 스타일(글자색·여백·가운데 정렬)을 이 탭 버튼들에서 되돌린다 */
+        #tab-scheduler .sch-off button, #tab-scheduler .sch-link { border: 0; background: none; padding: 0; margin: 0; width: auto; height: auto;
+            min-width: 0; line-height: inherit; text-align: left; display: inline; color: #2563eb; cursor: pointer; font-size: inherit; box-shadow: none; }
+        #tab-scheduler .sch-day, #tab-scheduler .sch-chip { color: #1f2937; margin: 0; width: auto; min-width: 0; box-shadow: none; line-height: 1.4; }
+        #tab-scheduler .sch-fd-item .sub > div { margin: 2px 0; }
+        #tab-scheduler .sch-day:hover, #tab-scheduler .sch-chip:hover { background: #f3f4f6; }
+        #tab-scheduler .sch-day.on:hover { background: #1f2937; }
+        #tab-scheduler .sch-link:hover, #tab-scheduler .sch-off button:hover { background: none; text-decoration: underline; }
+        #tab-scheduler .sch-kind { display: inline-block; padding: 0 5px; border-radius: 3px; color: #fff; font-size: 10px; line-height: 16px; margin-right: 4px; vertical-align: 1px; }
+        #tab-scheduler .sch-tl-h4 { font-size: 14px; font-weight: 700; margin: 14px 0 4px; }
+        #tab-scheduler .sch-fd { border: 1px solid #e5e7eb; border-radius: 8px; background: #fcfcfd; padding: 10px 12px; margin: 4px 0 12px; }
+        #tab-scheduler .sch-fd-head { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 8px; }
+        #tab-scheduler .sch-fd-head .sch-link { margin-left: auto; font-size: 12px; }
+        #tab-scheduler .sch-fd-grid { display: grid; grid-template-columns: 1fr 18px 1.15fr 18px 1fr 18px 1fr; gap: 6px; align-items: start; }
+        #tab-scheduler .sch-fd-arrow { align-self: center; text-align: center; color: #9ca3af; font-size: 16px; }
+        #tab-scheduler .sch-fd-col h5 { font-size: 12px; color: #6b7280; margin: 0 0 6px; font-weight: 700; }
+        #tab-scheduler .sch-fd-col.mid { background: #eef2ff; border-radius: 6px; padding: 8px; }
+        #tab-scheduler .sch-fd-col.mid .what { font-size: 12px; color: #374151; margin-top: 4px; line-height: 1.5; }
+        #tab-scheduler .sch-fd-item { margin: 0 0 8px; font-size: 12px; line-height: 1.45; }
+        #tab-scheduler .sch-fd-item .sub { color: #6b7280; font-size: 11px; }
+        #tab-scheduler .sch-fd-item .sub button { font-size: 11px; }
+        #tab-scheduler .sch-chip { border: 1px solid #d1d5db; border-radius: 6px; background: #fff; padding: 2px 6px; font-size: 12px; cursor: pointer; text-align: left; }
+        #tab-scheduler .sch-chip:hover { border-color: #6366f1; }
+        #tab-scheduler .sch-fd-res { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.5; }
+        #tab-scheduler .sch-fd-res li + li { margin-top: 4px; }
+        @media (max-width: 760px) {
+            #tab-scheduler .sch-fd-grid { grid-template-columns: 1fr; }
+            #tab-scheduler .sch-fd-arrow { transform: rotate(90deg); }
+            #tab-scheduler .sch-tl { min-width: 640px; }
+            #tab-scheduler .sch-tl-row, #tab-scheduler .sch-tl-axis { grid-template-columns: 150px 1fr; }
+        }
+        @media (max-width: 640px) {
+            #tab-scheduler .sch-detail dl { grid-template-columns: 1fr; }
+            #tab-scheduler .sch-col-next, #tab-scheduler .sch-col-proc { display: none; }
+            /* 열을 숨기면 fixed 레이아웃의 col 폭이 앞으로 밀려 어긋난다 — 모바일은 자동 폭으로 */
+            #tab-scheduler table.sch-jobs-table { table-layout: auto; }
+            #tab-scheduler .sch-jobs-table col { width: auto !important; }
+            #tab-scheduler .sch-jobs-table td:nth-child(4) small { white-space: nowrap; }
+            #tab-scheduler .sch-filter input { min-width: 0; flex: 1; }
+        }
         .ms-index-bar { display: flex; gap: 12px; font-size: 12px; }
         .ms-index-item { display: flex; gap: 4px; align-items: baseline; }
         .ms-index-name { color: #888; }
         .ms-index-item .value { font-weight: 600; }
         .ms-refresh-status { font-size: 12px; color: #9aa0a6; margin-left: auto; }
         .ms-refresh-status.is-refreshing { color: #1a73e8; }
+        /* 추천종목 탭 안내 문구('오늘 +4~12% 오른 …') — 아래 참고 표 설명(.ms-sub-rule, '… 회차 기준.')과 같은 글자(2026-11-29).
+           처음엔 상태 문구(#9aa0a6)에 맞췄다가 너무 연해서 바꿈 */
+        .ms-picks-disclaimer { margin: 4px 0 8px; font-size: 12px; color: #6b7280; }
+        /* 추천종목 탭 상태 문구('2026-11-24 15:20 확정 목록 …')도 위 안내 문구와 같은 색으로 통일(2026-11-29).
+           .ms-refresh-status 는 내 계좌 탭 등도 같이 써서 이 요소만 바꾼다 */
+        #ms-picks-status:not(.is-refreshing) { color: #6b7280; }
         #kiwoomEnvFilter.is-real { color: #d93025; font-weight: 700; border-color: #d93025; }
         /* 주문가능금액이 음수 = 예수금 초과 주문(미수금) */
         #ms-cash.is-negative { color: #d93025; }
@@ -115,13 +236,27 @@
             font-size: 12px;
             font-weight: 400;
         }
+        /* 2026-12-02 추천종목 탭 표의 헤더는 전부 왼쪽 정렬(사용자 요청) — 값 칸(td.right)은 그대로 오른쪽 정렬.
+           interest_stocks.css의 '.table .right { text-align: right }'보다 우선하도록 id로 한정한다. */
+        #tab-picks table.table thead th,
+        #tab-picks table.table thead th.right { text-align: left; }
         /* 종목 아이콘(회사 로고 없이 이름 첫 글자 + 코드 기반 고정 색상, 2026-08-28) —
            아이콘 마크업(msStockNameCellHtml)을 쓰는 표에만. 다른 테이블(체결이력 등)의
            .ms-stock-name은 아이콘 없이 기존 한 줄 텍스트 그대로라 flex를 걸지 않는다.
            2026-09-08: 추천종목 탭(#table-picks)도 같은 컴포넌트를 쓰면서 이 규칙이
            #table-mystocks-holdings에만 있어 아이콘 레이아웃이 깨졌었다 — 추가. */
+        /* 2026-12-03 외국인 급증 표: 현재 보유 비중 10% 미만 행은 회색 배경(msForeignSurgeRowHtml). 처음엔 opacity로 흐리게 → 회색 배경 → 같은 날 회색 배경 + 글자 흐리게(사용자 요청).
+           배경은 tr에, opacity는 td에 줘서 배경색은 그대로 두고 글자·배지만 흐려지게 한다. */
+        #table-foreign-surge tr.ms-fs-low-hold { background: #eceff1; }
+        #table-foreign-surge tr.ms-fs-low-hold > td { background: transparent; opacity: .5; }
+        #table-foreign-surge tr.ms-fs-low-hold:hover { background: #e2e6e9; }
+        #table-foreign-surge tr.ms-fs-low-hold:hover > td { opacity: .85; }
         #table-mystocks-holdings .ms-stock-name,
-        #table-picks .ms-stock-name {
+        #table-picks .ms-stock-name,
+        #table-after-close .ms-stock-name,
+        #table-foreign-surge .ms-stock-name,
+        #table-ai-picks .ms-stock-name,
+        #table-first-jump .ms-stock-name {
             display: flex;
             align-items: flex-start;
             gap: 8px;
@@ -350,6 +485,28 @@
            예전엔 여기서 10px로 눌러놔서 이 버튼만 유독 좁고 납작해 보였다. */
         .mystocks-buy-row button { flex: 0 0 auto; white-space: nowrap; }
         .ms-positive { color: #d32f2f; }
+        .ms-picks-score { color: #888; font-size: 0.9em; }   /* 상승여력 칸의 점수 */
+        /* 추천종목 그래프 버튼 + 보기 창 (2026-12-03) */
+        .ms-graph-btn { border: none; background: none; padding: 0 2px; margin-left: 2px; cursor: pointer; color: #777; vertical-align: middle; line-height: 1; }
+        .ms-graph-btn:hover { color: #1a73e8; }
+        /* 2026-12-03: 그래프 버튼은 종목명 칸 오른쪽 끝(msNameWithGraphBtn). 처음엔 추천/점수 칸 글자 뒤에 붙여서
+           글자 길이에 따라 행마다 위치가 달라 줄이 안 맞았다(사용자 지적). .ms-stock-name 밖에 둬서 종목명 클릭(네이버)과 안 겹치게 */
+        .ms-name-graph { display: flex; align-items: center; gap: 6px; }
+        .ms-name-graph > .ms-stock-name { flex: 1 1 auto; min-width: 0; }
+        .ms-name-graph > .ms-graph-btn { flex: 0 0 auto; margin-left: auto; display: inline-flex; padding: 4px; }
+        #ms-graph-overlay { display: none; position: fixed; inset: 0; z-index: 100000; /* 상단바(.top-bar, z-index 10000)보다 위 */ background: rgba(0,0,0,.65); align-items: center; justify-content: center; padding: 4px; }
+        #ms-graph-overlay .ms-graph-box { position: relative; background: #fff; border-radius: 14px; width: min(95vw, 1500px); max-height: 98vh; overflow: hidden; box-sizing: border-box; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+        #ms-graph-overlay .ms-graph-scroll { max-height: 98vh; overflow-x: hidden; overflow-y: auto; padding: 10px 12px; box-sizing: border-box; border-radius: 14px; }
+        #ms-graph-overlay .ms-graph-head { margin: 0 44px 8px 2px; font-weight: 600; }
+        /* 닫기 X는 공통 close_button.css(.crop-x)를 쓰되 위치를 화면이 아니라 모달 우상단으로, 흰 배경 위에서 보이게 어두운 색으로 덮어쓴다 */
+        #ms-graph-overlay .ms-graph-box .crop-x { position: absolute; top: 8px; right: 10px; z-index: 3; font-size: 1.5em; padding: 4px 9px; color: #333; opacity: .8; background: rgba(255,255,255,.75); border-radius: 50%; }
+        #ms-graph-overlay .ms-graph-box .crop-x:hover { opacity: 1; background: rgba(255,255,255,.95); }
+        #ms-graph-overlay .ms-graph-img { display: block; width: 100%; height: auto; margin: 0 auto; border-radius: 10px; }   /* 가로를 꽉 채우고 세로는 창 안에서 스크롤 */
+        /* 추천 탭 아래 참고 목록(첫 급등/외국인 급증) — "검색 결과" 헤더와 같은 모양으로 구분 */
+        .ms-sub-block { margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb; }
+        .ms-sub-block .section-title { margin-bottom: 4px; }
+        .ms-sub-tag { font-size: 12px; font-weight: 400; color: #6b7280; }
+        .ms-sub-rule { margin: 0 0 8px; font-size: 12px; color: #6b7280; }
         .ms-negative { color: #1565c0; }
         /* interest_stocks.css의 .table td { color: #111827 }가 특이도(요소+클래스)로 이겨버려서 별도 지정 */
         .table td.ms-positive { color: #d32f2f; }
@@ -586,23 +743,30 @@
             <option value="#tab-summary">관심종목</option>
             <option value="#tab-picks">추천종목</option>
             <option value="#tab-low">저점매수</option>
-            <option value="#tab-predict">예측종목</option>
+            <option value="#tab-predict">AI 추천 종목</option>
             <option value="#tab-favorite">즐겨찾기</option>
             <option value="#tab-reserved">자동매수 대상</option>
             <option value="#tab-mystocks">내 계좌</option>
+            {% if current_user.get_id() != config.GUEST_USERNAME %}
+            <option value="#tab-scheduler">스케줄러</option>
+            {% endif %}
         </select>
         <span class="tab-bar-break" aria-hidden="true"></span>
         <input id="dateInputStart" class="date" type="date" />
+        <!-- 추천종목 탭 전용(2026-11-29): 추천 데이터가 있는 이전/다음 날짜로 이동 -->
+        <span id="picksDateNav" class="picks-date-nav" style="display:none">
+            <button type="button" class="picks-date-btn" id="picksDatePrev" title="데이터가 있는 이전 영업일" aria-label="이전 날짜">&#9664;</button>
+            <button type="button" class="picks-date-btn" id="picksDateNext" title="데이터가 있는 다음 영업일" aria-label="다음 날짜">&#9654;</button>
+        </span>
         <input id="dateInputEnd" class="date" type="date" style="display: none"/>
         <select id="ruleFilter" class="rule-filter" style="display:none">
             <option value="">전체</option>
 <!--            <option value="low_v1">룰 V1</option>-->
-            <option value="low_v2" selected>룰 V2</option>
+<!--            <option value="low_v2">룰 V2</option>  2026-11-29 v2 스케줄 중단 -->
+            <option value="low_v3" selected>룰 V3 (종가매수)</option>
         </select>
-        <select id="interestVersionFilter" class="rule-filter" style="display:none">
-            <option value="interest" selected>V1</option>
-            <option value="interest_v2">V2</option>
-        </select>
+        <!-- 2026-11-29: 관심종목 V1/V2 선택 제거 — V2(target='interest_v2', 2_finding_stocks_advanced)는 스케줄에서 빠졌고
+             사용자가 안 봄. 관심종목 탭은 항상 V1(target='interest')만 조회한다. -->
         <!-- 예측종목(LightGBM) 탭 전용: 국장/미장 선택 — 저점매수의 룰 select와 동일하게
              값이 바뀌면 loadData()로 다시 조회한다(페이지 이동 없음). -->
         <select id="predictMarketFilter" class="rule-filter" style="display:none">
@@ -623,7 +787,7 @@
         </select>
     </div>
 
-    <h3 class="section-title" id="searchResultsHeader">검색 결과
+    <h3 class="section-title" id="searchResultsHeader"><span id="searchResultsTitle">검색 결과</span>
         <span class="badge" id="count">0건</span>
 
         <div class="ms-header-actions" style="display:flex; align-items:center; gap:0; margin-left:auto;">
@@ -633,7 +797,7 @@
             {% if current_user.get_id() != config.GUEST_USERNAME %}
             <button type="button" class="btn btn-secondary" id="picks-reserve-buy-btn"
                     style="display:none; box-sizing:border-box; height:34px; padding:0 12px; margin:0 20px 0 0;
-                           font-size:13px; font-weight:500; line-height:1; align-items:center;">추천 매수 예약</button>
+                           font-size:13px; font-weight:500; line-height:1; align-items:center;" title="'적극매수' 종목만 자동매수 대상으로 일괄 추가">적극매수 예약</button>
             <button type="button" class="btn btn-secondary" id="reserved-clear-all-btn"
                     style="display:none; box-sizing:border-box; height:34px; padding:0 12px; margin:0 20px 0 0;
                            font-size:13px; font-weight:500; line-height:1; align-items:center;">전체 해제</button>
@@ -772,10 +936,21 @@
     </section>
 
     <!-- 관심종목 추천(규칙기반 점수/라벨, 2026-09-08 추가). job/interest_stock_picks.py가
-         월~금 09:30~20:00 5분마다 생성해둔 결과를 그대로 읽어서 보여준다 — 이 탭 자체는 계산하지 않는다. -->
+         월~금 09:30~20:30 5분마다 생성해둔 결과를 그대로 읽어서 보여준다 — 이 탭 자체는 계산하지 않는다. -->
     <section id="tab-picks" class="tab-panel" style="display:none;">
+        <!-- 2026-12-02: 내 종목 탭과 같은 지수·환율 바 + 다음 자동 갱신까지 남은 초(ID는 겹치지 않게 ms-picks-*) -->
+        <div class="ms-env-bar">
+            <span class="ms-index-bar">
+                <span class="ms-index-item"><span class="ms-index-name">코스피</span><span class="value" id="ms-picks-index-kospi">-</span></span>
+                <span class="ms-index-item"><span class="ms-index-name">코스닥</span><span class="value" id="ms-picks-index-kosdaq">-</span></span>
+                <span class="ms-index-item"><span class="ms-index-name">원/달러</span><span class="value" id="ms-picks-index-usdkrw">-</span></span>
+                <span class="ms-index-item" id="ms-picks-index-note" style="color:#6b7280;"></span>
+            </span>
+            <span class="ms-refresh-status" id="ms-picks-countdown"></span>
+        </div>
         <div class="mystocks-livegap-toolbar">
             <span class="ms-refresh-status" id="ms-picks-status"></span>
+            <span class="ms-refresh-status" id="ms-picks-refreshed" style="margin-left:10px;color:#6b7280;"></span>
         </div>
         <p class="ms-picks-disclaimer" id="ms-picks-disclaimer"></p>
         <div class="table-scroller">
@@ -784,19 +959,156 @@
                 <tr>
                     <th>종목명</th>
                     <th>관리</th>
-                    <th class="ms-sortable" data-sort="label">추천</th>
-                    <th class="ms-sortable" data-sort="upside_tier">상승여력</th>
-                    <th class="right" id="th-picks-price" style="display:none;">가격</th>
+                    <th class="ms-sortable" data-sort="label"
+                        title="등급 (★ 점수 5점 만점). 점수에 마우스를 올리면 충족/미충족 조건이 보입니다">추천 점수</th>
                     <th class="right">현재가</th>
-                    <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
-                    <th class="right ms-sortable" data-sort="trading_value_change_pct">거래대금 증가율</th>
+                    <!-- 과거 날짜 조회 때만 보이는 '추천 당시 가격' 컬럼(2026-11-17 헤더명 '가격' -> '당시 가격', 2026-12-02 '당시 가격' -> '신호가').
+                         '등락률(오늘)'과 '등락률(오늘 포함 3일)' 두 칸(2026-12-02 사용자 요청: 한 칸으로 합쳤다가 다시 분리).
+                         2026-11-29 순서 변경: 현재가 → 당시 가격 → 등락률 -->
+                    <th class="right" id="th-picks-price" style="display:none;"
+                        title="그 날짜에 추천이 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">신호가</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률">등락률<br><small style="font-weight:400;opacity:.7;">(오늘)</small></th>
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">등락률<br><small style="font-weight:400;opacity:.7;">(오늘 포함 3일)</small></th>
+                    <th class="right ms-sortable" data-sort="current_trading_value"
+                        title="오늘(과거 날짜면 그날 추천 생성 시점) 누적 거래대금">거래대금</th>
+                    <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
                     <th class="right ms-sortable" data-sort="foreign_net">외국인 순매수</th>
                     <th class="right ms-sortable" data-sort="institution_net">기관 순매수</th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5"
+                        title="외국인 지분율(전 거래일 기준)과 5거래일 변화(%p). +2%p 이상이면 급증으로 강조">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
                     <th>뉴스</th>
                 </tr>
                 </thead>
-                <tbody><tr><td colspan="10" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
+                <tbody><tr><td colspan="11" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
             </table>
+        </div>
+        <!-- 2026-11-29: 15:20 목록 고정 — 15:20 이후 화면 위 표는 15:20 확정 목록(모의 자동매수와 같은 목록)이고,
+             이후 회차(동시호가·애프터마켓 가격 반영)에서 새로 들어온/빠진 종목은 여기 따로 보여준다.
+             job/interest_stock_picks.py FREEZE_HHMM·load_display_picks 참고. -->
+        <div class="ms-sub-block" id="ms-after-close-block" style="display:none;">
+        <h3 class="section-title">정규장 마감 후 참고 <span class="ms-sub-tag">(매수 목록 아님)</span>
+            <span class="badge" id="ms-after-close-count">0건</span>
+        </h3>
+        <p class="ms-sub-rule" id="ms-after-close-rule"></p>
+        <div class="table-scroller">
+            <table class="table" id="table-after-close">
+                <thead>
+                <tr>
+                    <!-- 위 추천 표와 같은 칸·순서, '관리'만 없음(2026-11-29). 행은 msPickRowHtml(r, false) -->
+                    <th>종목명</th>
+                    <th class="ms-sortable" data-sort="score" title="등급 (★ 점수 5점 만점). 점수에 마우스를 올리면 충족/미충족 조건이 보입니다">추천 점수</th>
+                    <th class="right">현재가</th>
+                    <th class="right picks-past-price" style="display:none;"
+                        title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">신호가</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률">등락률<br><small style="font-weight:400;opacity:.7;">(오늘)</small></th>
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">등락률<br><small style="font-weight:400;opacity:.7;">(오늘 포함 3일)</small></th>
+                    <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
+                    <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
+                    <th class="right ms-sortable" data-sort="foreign_net">외국인 순매수</th>
+                    <th class="right ms-sortable" data-sort="institution_net">기관 순매수</th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th>뉴스</th>
+                </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        </div>
+        <!-- 2026-11-14: 외국인 지분율 급증(5거래일 +2%p↑) — 유동성 유니버스 전체, 점수와 무관한 참고 목록.
+             job/interest_stock_picks.py의 FOREIGN_SURGE_* 주석에 근거(4개월 표본, 아직 점수엔 미반영). -->
+        <div class="ms-sub-block" id="ms-foreign-surge-block" style="display:none;">
+        <h3 class="section-title">외국인 지분율 급증
+            <span class="badge" id="ms-foreign-surge-count">0건</span>
+            <span class="ms-sub-tag">참고용 · 자동매수 대상 아님</span>
+        </h3>
+        <p class="ms-sub-rule" id="ms-foreign-surge-rule"></p>
+        <div class="table-scroller">
+            <table class="table" id="table-foreign-surge">
+                <thead>
+                <tr>
+                    <th>종목명</th>
+                    <th class="right ms-sortable" data-sort="score" title="추천 v2 점수(5점 만점)">추천 점수</th>
+                    <!-- 2026-11-29: 지분율·5일 변화 두 칸을 위 표들과 같은 한 칸(msForeignHoldHtml)으로 합침.
+                         순서(2026-12-03 변경): 추천 점수 → 순매수(직전 5일 합계) → 순매수(오늘) → 지분율 → 현재가 → 당시 가격 → 등락률(오늘) → 등락률(오늘 포함 3일) → 거래대금 → 거래대금 증가율. 기준일 칸은 제거
+                         (기준일은 지분율 헤더 둘째 줄과 셀 툴팁에 나온다) -->
+                    <th class="right ms-sortable" data-sort="foreign_net5_eok" title="오늘을 뺀 직전 5거래일 외국인 순매수 합계(그날 순매수 수량 × 종가), 억원. 마지막 날짜는 셀에 마우스를 올리면 나오는 기준일(매일 18:40 수집)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(직전 5일 합계)</small></th>
+                    <!-- 2026-12-02 추가: 그 회차 생성 시점 오늘 외국인 순매수(장중 잠정치). 이전 생성분엔 값이 없어 '-' -->
+                    <th class="right ms-sortable" data-sort="foreign_net" title="그 회차 생성 시점의 오늘 외국인 순매수(장중 잠정치, 키움 ka10059)">외국인 순매수<br><small style="font-weight:400;opacity:.7;">(오늘)</small></th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5" title="기준일 외국인 지분율과 5거래일 전 대비 변화(%p). +2%p 이상이면 급증으로 강조. 지분율 10% 미만 행은 회색 배경(2년 백테스트: 급증 중 보유 10%↑ 10일 시장 대비 +2.4%p, 3~7%는 -0.9~-1.5%p)">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                    <th class="right">현재가</th>
+                    <!-- 과거 날짜 조회 때만 보임(위 추천 표와 같은 규칙·순서, 2026-11-29) -->
+                    <th class="right picks-past-price" style="display:none;"
+                        title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">신호가</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct" title="오늘 등락률">등락률<br><small style="font-weight:400;opacity:.7;">(오늘)</small></th>
+                    <th class="right ms-sortable" data-sort="run3_pct" title="오늘 포함 3거래일 누적 등락률 = 추천 시점 가격 ÷ 3거래일 전 정규장 종가 - 1. 3일 +20% 이상은 굵게 — 추천 표에서는 제외되는 기준(2년 백테스트: 추천 중 3일 +20% 이상 종목은 10일 시장 대비 -2.3%p, 10일 내 -10% 이하 39%)">등락률<br><small style="font-weight:400;opacity:.7;">(오늘 포함 3일)</small></th>
+                    <!-- 2026-11-29 추가. 2026-11-29 이전 생성분엔 값이 없어 '-' -->
+                    <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
+                    <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
+                </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        </div>
+        <!-- 2026-11-14: 조용하던 종목의 첫 급등 — 참고 목록(매수 대상 아님). 조건·근거는
+             job/interest_stock_picks.py FIRST_JUMP_* 주석. 2026-11-16 맨 아래로 이동. -->
+        <div class="ms-sub-block" id="ms-first-jump-block" style="display:none;">
+        <h3 class="section-title">조용하던 종목의 첫 급등
+            <span class="badge" id="ms-first-jump-count">0건</span>
+            <span class="ms-sub-tag">참고용 · 자동매수 대상 아님</span>
+        </h3>
+        <p class="ms-sub-rule" id="ms-first-jump-rule"></p>
+        <div class="table-scroller">
+            <table class="table" id="table-first-jump">
+                <thead>
+                <tr>
+                    <th>종목명</th>
+                    <th class="right ms-sortable" data-sort="score" title="추천 v2 점수(5점 만점)">추천 점수</th>
+                    <!-- 2026-11-29: 위 추천 표와 같은 순서(현재가 → 당시 가격 → 등락률). 당시 가격은 과거 날짜 조회 때만 -->
+                    <th class="right">현재가</th>
+                    <th class="right picks-past-price" style="display:none;"
+                        title="그 날짜에 마지막으로 생성될 때의 가격. 앞 현재가의 (%)는 이 가격 대비 등락">신호가</th>
+                    <th class="right ms-sortable" data-sort="today_price_change_pct">등락률</th>
+                    <!-- 2026-11-29 추가. 이전 생성분엔 값이 없어 '-' -->
+                    <th class="right ms-sortable" data-sort="current_trading_value" title="그 회차 생성 시점 누적 거래대금">거래대금</th>
+                    <th class="right ms-sortable" data-sort="trading_value_change_pct" title="오늘 거래대금 ÷ 어제까지 최근 5거래일 평균 거래대금 (100%면 평균과 같은 수준)">거래대금 증가율<br><small style="font-weight:400;opacity:.7;">(최근 5일 평균 대비)</small></th>
+                    <th class="right">종가위치</th>
+                    <th class="right">60일선 이격</th>
+                    <th class="right ms-sortable" data-sort="foreign_hold_chg5">외국인 지분율(5일전 대비)<br><small class="ms-foreign-basis" style="font-weight:400;opacity:.7;">(매일 18:40 수집)</small></th>
+                </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        </div>
+        <!-- 2026-12-02: AI 추천 종목 — 국장 LGBM 매수 신호('AI 추천 종목' 탭과 같은 신호, 관찰 목록 제외) 중
+             기준일에 아직 보유 기간(신호 다음 거래일부터 10거래일) 안의 종목. 가격은 정규장 종가 기준.
+             데이터: /stocks/interest/data/predict/active (app/stock.py get_predict_active_kr). 같은 날 맨 아래로 이동. -->
+        <div class="ms-sub-block" id="ms-ai-picks-block" style="display:none;">
+        <h3 class="section-title">AI 추천 종목
+            <span class="badge" id="ms-ai-picks-count">0건</span>
+            <span class="ms-sub-tag">참고용 · 자동매수 대상 아님</span>
+        </h3>
+        <p class="ms-sub-rule" id="ms-ai-picks-rule"></p>
+        <div class="table-scroller">
+            <table class="table" id="table-ai-picks">
+                <thead>
+                <tr>
+                    <th>종목명</th>
+                    <th class="ms-sortable" data-sort="signal_date">신호일</th>
+                    <th class="right ms-sortable" data-sort="proba"
+                        title="모델이 낸 '10거래일 안에 목표% 이상 오를' 확률(검증 구간으로 보정한 값, 최대 95%)">AI 확률</th>
+                    <th class="right" title="신호일 정규장 종가">신호가</th>
+                    <th class="right" title="기준일까지 마지막 정규장 종가(오늘 장중이면 pkl 최신 가격)">현재가</th>
+                    <th class="right ms-sortable" data-sort="ret_pct" title="신호가 대비 현재가">수익률</th>
+                    <th class="right ms-sortable" data-sort="max_ret_pct" title="신호 다음 거래일부터 기준일까지 가장 높았던 종가 기준">최고 수익</th>
+                    <th class="right" title="신호가 × (1 + 목표%). 종가가 한 번이라도 넘으면 '도달'">목표가</th>
+                    <th class="right ms-sortable" data-sort="elapsed" title="신호 다음 거래일부터 센 거래일 수 / 보유 기간">경과</th>
+                </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
         </div>
     </section>
 
@@ -808,6 +1120,84 @@
     <section id="tab-reserved" class="tab-panel" style="display:none;">
         <div class="table-scroller"></div>
     </section>
+
+    <!-- 2026-11-29: 스케줄러 탭 — 주식 관련 잡의 실행 시각·하는 일·영향 파일, pkl 구조.
+         데이터는 /stocks/scheduler/info (job/scheduler_catalog.py). 실행 시각은 살아 있는 스케줄러에서 읽는다. -->
+    {% if current_user.get_id() != config.GUEST_USERNAME %}
+    <section id="tab-scheduler" class="tab-panel" style="display:none;">
+        <p class="sch-meta" id="sch-meta">불러오는 중...</p>
+        <div class="sch-filter">
+            <input type="text" id="sch-search" placeholder="작업·스크립트·파일 이름으로 찾기 (예: pkl, 20:40, universe)" autocomplete="off">
+            <button type="button" class="btn btn-secondary" id="sch-reload"
+                    style="height:32px; padding:0 12px; margin:0; font-size:13px;">새로고침</button>
+        </div>
+
+        <!-- 2026-12-03: 하루 흐름 — 시간대별 작업 실행, 데이터(pkl·파일·DB)가 바뀌는 시각, 선택한 작업/데이터의
+             입력 → 작업 → 출력 → 화면 결과. 실행 시각은 살아 있는 스케줄러 트리거로 계산(job/scheduler_catalog.py fire_ranges),
+             데이터 노드 묶음·결과 화면은 DATA_NODES. -->
+        <div id="sch-flow">
+            <h3 class="mystocks-subtitle" style="margin-top:4px">하루 흐름</h3>
+            <p class="sch-muted" style="margin:0 0 8px; font-size:12px;">작업 줄이나 데이터 줄을 누르면 앞뒤 흐름(읽는 것 → 작업 → 바뀌는 데이터 → 화면 결과)이 아래에 열리고,
+                관련 작업이 <span class="sch-key up">앞 단계</span> <span class="sch-key down">다음 단계</span>로 표시됩니다. 회색 띠는 정규장(09:00~15:30).</p>
+            <div class="sch-flow-bar">
+                <div class="sch-days" id="sch-days"></div>
+                <label class="sch-zoom"><input type="checkbox" id="sch-zoom"> 06~22시만 크게</label>
+            </div>
+            <div class="sch-tl-wrap"><div class="sch-tl" id="sch-tl-jobs"></div></div>
+            <p class="sch-muted sch-off" id="sch-tl-off"></p>
+            <div class="sch-fd" id="sch-flow-detail" style="display:none"></div>
+            <h4 class="sch-tl-h4">데이터별 변경 시각 <small class="sch-muted">(그 데이터를 쓰는 작업의 실행 시각 · 오른쪽은 최근 실제 변경 시각)</small></h4>
+            <div class="sch-tl-wrap"><div class="sch-tl" id="sch-tl-data"></div></div>
+        </div>
+
+        <h3 class="mystocks-subtitle">작업 목록</h3>
+        <div id="sch-jobs"></div>
+
+        <h3 class="mystocks-subtitle">추천종목 유니버스 <small class="sch-muted" style="font-weight:400" id="sch-uni-src"></small></h3>
+        <ul class="sch-notes" id="sch-uni-notes"></ul>
+        <div class="table-scroller">
+            <table class="table" id="sch-uni-steps">
+                <thead><tr><th>단계</th><th class="num">종목 수</th><th>설명</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <p class="sch-muted" id="sch-uni-amt" style="margin:6px 0 0;"></p>
+
+        <h3 class="mystocks-subtitle">추천종목 점수 계산 (10개 조건)</h3>
+        <ul class="sch-notes" id="sch-score-steps"></ul>
+        <div class="table-scroller">
+            <table class="table" id="sch-score-conds">
+                <thead><tr><th>#</th><th>조건</th><th>피처</th><th>계산</th><th class="num">1점 주는 백분위 구간</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <h3 class="mystocks-subtitle">LGBM 예측 (국장·미장)</h3>
+        <ul class="sch-notes" id="sch-lgbm-common"></ul>
+        <div id="sch-lgbm-markets"></div>
+
+        <h3 class="mystocks-subtitle">pkl 파일 구조 <small class="sch-muted" style="font-weight:400" id="sch-pkl-dir"></small></h3>
+        <ul class="sch-notes" id="sch-pkl-notes"></ul>
+        <div class="table-scroller">
+            <table class="table" id="sch-pkl-cols">
+                <thead><tr><th>칸</th><th>타입</th><th>설명</th><th>쓰는 작업</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <h3 class="mystocks-subtitle" style="font-size:14px" id="sch-sample-title">표본</h3>
+        <div class="table-scroller">
+            <table class="table" id="sch-pkl-sample"><thead></thead><tbody></tbody></table>
+        </div>
+
+        <h3 class="mystocks-subtitle">작업 사이에 주고받는 데이터 파일</h3>
+        <div class="table-scroller">
+            <table class="table" id="sch-data-files">
+                <thead><tr><th>파일</th><th>내용</th><th>쓰는 작업</th><th>읽는 작업</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
 
     <!-- 탭 6: 내 종목 (키움 모의투자 대시보드) -->
     <section id="tab-mystocks" class="tab-panel" style="display:none;">
@@ -834,6 +1224,7 @@
             <div class="mystocks-stat">
                 <span class="label">거래 수익</span>
                 <div class="mystocks-pnl-line"><span class="period">일</span><span class="value" id="ms-pnl-daily">-</span></div>
+                <span class="value value-sub" id="ms-evlt-day" title="보유 종목의 전일 대비 등락으로 계산한 평가금 증감 (오늘 매수·매도한 수량은 전일 종가 기준으로 근사)">-</span>
                 <div class="mystocks-pnl-line"><span class="period">주</span><span class="value" id="ms-pnl-weekly">-</span></div>
                 <div class="mystocks-pnl-line"><span class="period">월</span><span class="value" id="ms-pnl-monthly">-</span></div>
                 <div class="mystocks-pnl-line"><span class="period">총</span><span class="value" id="ms-pnl-all">-</span></div>
@@ -886,6 +1277,8 @@
                     <th class="right ms-sortable" data-sort="trde_amt">거래대금</th>
                     <!-- 2026-08-29: 손절선위(레거시 전용 지표) 정렬 추가. v8 보유종목은 stop_margin이
                          없어 항상 뒤로 밀린다(MS_HOLDINGS_SORT_GETTERS.stop_margin 참고). -->
+                    <!-- 2026-10-07: 청산상태에 같이 있던 보유일(D+n/max)을 별도 헤더로 분리하고 정렬 추가. -->
+                    <th class="ms-sortable" data-sort="hold_days">보유일</th>
                     <th class="ms-sortable" data-sort="stop_margin">청산상태</th>
                     <th class="right ms-sortable" data-sort="qty">수량</th>
                     <th class="right ms-sortable" data-sort="avg_price">매수가</th>
@@ -895,9 +1288,16 @@
                     {% endif %}
                 </tr>
                 </thead>
-                <tbody><tr><td colspan="9" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
+                <tbody><tr><td colspan="10" class="empty" data-empty-text="불러오는 중...">불러오는 중...</td></tr></tbody>
             </table>
         </div>
+        <!-- 2026-11-29: 등락률 계산법 안내. 실제 계산은 app/stock.py _build_holdings_payload 참고 —
+             계산 방식을 바꾸면 이 문구도 같이 고칠 것. -->
+        <p class="ms-calc-note">
+            등락률 = (현재가 − 기준가) ÷ 기준가. 기준가는 전일 <b>정규장 종가</b>(15:30)이며, 애프터장(16:00~20:00) 가격이 아닙니다.
+            08:00~09:00은 NXT 시세 기준. 장 마감 후·휴일의 현재가는 20:00 마지막 체결가라, 정규장 종가로 계산하는 공식 등락률과 다를 수 있습니다.
+            손익·수익률은 매수가 기준입니다.
+        </p>
 
         <details class="mystocks-orders-details" id="ms-orders-details">
             <summary class="mystocks-subtitle mystocks-orders-summary">주문 목록 <span class="mystocks-orders-count" id="ms-orders-count"></span></summary>
@@ -1029,7 +1429,6 @@
     const startDateInputEl = document.getElementById('dateInputStart');
     const endDateInputEl = document.getElementById('dateInputEnd');
     const ruleFilterEl = document.getElementById('ruleFilter');
-    const interestVersionFilterEl = document.getElementById('interestVersionFilter');
     const predictMarketFilterEl = document.getElementById('predictMarketFilter');
     const kiwoomEnvFilterEl = document.getElementById('kiwoomEnvFilter');
     const stockSearchInputEl = document.getElementById('stockSearchInput');
@@ -1075,13 +1474,8 @@
 
     function updateTabExtras(tabId) {
         ruleFilterEl.style.display = (tabId === 'tab-low') ? '' : 'none';
-        if (tabId === 'tab-low') ruleFilterEl.value = ruleFilterEl.value || 'low_v2';
+        if (tabId === 'tab-low') ruleFilterEl.value = ruleFilterEl.value || 'low_v3';
         else ruleFilterEl.value = '';
-
-        // 관심종목 탭: 저점매수의 룰 V1/V2와 같은 방식으로, 신호 버전(target='interest'/'interest_v2')을 선택
-        interestVersionFilterEl.style.display = (tabId === 'tab-summary') ? '' : 'none';
-        if (tabId === 'tab-summary') interestVersionFilterEl.value = interestVersionFilterEl.value || 'interest';
-        else interestVersionFilterEl.value = 'interest';
 
         // 예측종목 탭: 국장/미장 select — 저점매수의 룰 select와 동일한 방식으로 값이
         // 바뀌면 loadData()가 다시 조회한다.
@@ -1105,7 +1499,8 @@
             viewedFilterEl.value = '';
         }
 
-        const isMyStocks = (tabId === 'tab-mystocks');
+        // 스케줄러 탭(2026-11-29)은 종목 조회가 아니라 '내 종목'처럼 날짜·검색결과 헤더가 필요 없다
+        const isMyStocks = (tabId === 'tab-mystocks' || tabId === 'tab-scheduler');
         const isFavoriteOrReserved = (tabId === 'tab-favorite' || tabId === 'tab-reserved' || tabId === 'tab-predict');
 
         // '내 종목'/즐겨찾기/자동매수 대상/예측종목 탭은 날짜 검색 UI를 노출하지 않는다.
@@ -1119,20 +1514,179 @@
         // 예측종목은 검색이 되므로(0건이어도) 카운트가 보여야 한다.
         const searchHeader = document.getElementById('searchResultsHeader');
         if (searchHeader) searchHeader.style.display = isMyStocks ? 'none' : '';
+        // 추천종목 탭은 검색이 아니라 그날 추천 목록이라 제목을 '추천 종목'으로(2026-11-29 사용자 요청)
+        const searchTitle = document.getElementById('searchResultsTitle');
+        if (searchTitle) searchTitle.textContent = (tabId === 'tab-picks') ? '추천 종목' : '검색 결과';
 
         // '전체 해제' 버튼 노출 — 자동매수 대상 탭 + 추천종목 탭(2026-09-22, 계좌 전체 자동매수
         // 대상을 해제한다. 추천탭에 안 보이는 종목도 함께 해제되니 유의 — 사용자 확인 후 결정).
         const clearAllBtn = document.getElementById('reserved-clear-all-btn');
         if (clearAllBtn) clearAllBtn.style.display = (tabId === 'tab-reserved' || tabId === 'tab-picks') ? 'inline-flex' : 'none';
 
-        // 추천종목 탭에서만 "'매수' 이상 전체 자동매수 예약" 버튼 노출 — 전체 해제 버튼과 같은 자리(공용 탭바)
+        // 추천종목 탭에서만 "'적극매수' 전체 자동매수 예약" 버튼 노출 — 전체 해제 버튼과 같은 자리(공용 탭바)
         const picksReserveBtn = document.getElementById('picks-reserve-buy-btn');
         if (picksReserveBtn) picksReserveBtn.style.display = (tabId === 'tab-picks') ? 'inline-flex' : 'none';
 
         // 추천종목 표 엑셀 다운로드 — 이 탭에서만 노출(게스트 포함)
         const picksExportBtn = document.getElementById('ms-picks-export');
         if (picksExportBtn) picksExportBtn.style.display = (tabId === 'tab-picks') ? 'inline-flex' : 'none';
+
+        // 달력 옆 ◀ ▶ — 달력이 하나인 탭(실시간·저점매수·추천종목)에서만. 관심종목은 기간(달력 2개)이라 제외
+        if (picksDateNavEl) picksDateNavEl.style.display = DATE_NAV_TABS.has(tabId) ? 'inline-flex' : 'none';
     }
+
+    // ── 날짜 이동 ◀ ▶ (2026-11-29 추천종목, 같은 날 실시간·저점매수로 확장) ─────────
+    // 데이터가 있는 날짜 목록(YYYYMMDD 오름차순)에서 지금 달력 날짜보다 앞/뒤 날짜로 건너뛴다 —
+    // 주말·공휴일·데이터 없는 날은 자동으로 건너뛰어진다. 오늘 데이터는 장중에 새로 생기므로
+    // 버튼을 누를 때마다 목록을 다시 받는다. 요소 id 는 처음 만든 추천종목 기준(picksDate*) 그대로 둔다.
+    const DATE_NAV_TABS = new Set(['tab-trading', 'tab-low', 'tab-picks']);
+    const picksDateNavEl = document.getElementById('picksDateNav');
+    const picksDatePrevBtn = document.getElementById('picksDatePrev');
+    const picksDateNextBtn = document.getElementById('picksDateNext');
+    let dateNavCache = null;   // { url, dates } — 탭/룰이 바뀌면 url 이 달라져 버려진다
+
+    function activeDateNavTab() {
+        const t = (typeof getActiveTabTarget === 'function' ? getActiveTabTarget() : '') || '';
+        return t.replace(/^#/, '');
+    }
+
+    // 탭별 날짜 목록 주소 + (목록을 못 받을 때) 그 날짜에 데이터가 있는지 확인하는 방법
+    function dateNavConfig(tabId) {
+        if (tabId === 'tab-picks') {
+            return {
+                label: '추천',
+                datesUrl: '/stocks/interest/data/picks/dates',
+                hasData: async key => {
+                    const res = await fetch(`/stocks/interest/data/picks?date=${key}`);
+                    return res.ok && !!(await res.json())?.generated_at;
+                },
+            };
+        }
+        if (tabId === 'tab-trading') {
+            return {
+                label: '실시간',
+                datesUrl: '/stocks/interest/data/dates?kind=today',
+                hasData: key => postHasRows('/stocks/interest/data/today', { date: key }),
+            };
+        }
+        if (tabId === 'tab-low') {
+            const rule = ruleFilterEl.value || '';
+            return {
+                label: '저점매수',
+                datesUrl: `/stocks/interest/data/dates?kind=low${rule ? '&rule=' + encodeURIComponent(rule) : ''}`,
+                hasData: key => postHasRows('/stocks/interest/data/low', { date: key, endDate: null, rule: rule || null }),
+            };
+        }
+        return null;
+    }
+
+    async function postHasRows(url, body) {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        return Array.isArray(data) && data.length > 0;
+    }
+
+    // 실패하면 null — 서버를 재시작하기 전엔 날짜 목록 주소가 없어서(404) 아래 하루씩 찾아보는 방식으로 대신한다
+    async function fetchNavDates(cfg) {
+        try {
+            const res = await fetch(cfg.datesUrl);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const dates = await res.json();
+            if (!Array.isArray(dates)) throw new Error('형식 오류');
+            dateNavCache = { url: cfg.datesUrl, dates };
+            return dates;
+        } catch (e) {
+            console.warn('날짜 목록 조회 실패 — 하루씩 찾아보는 방식으로 대신함', e);
+            dateNavCache = null;
+            return null;
+        }
+    }
+
+    // 탭 진입·룰 변경 때 버튼 활성/비활성을 미리 맞춰 둔다
+    function refreshDateNav() {
+        const cfg = dateNavConfig(activeDateNavTab());
+        if (!cfg) return;
+        fetchNavDates(cfg).then(updatePicksDateNav);
+    }
+
+    function picksDateKey(d) {
+        return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    // 날짜 목록을 못 받았을 때: 기존 조회 주소로 하루씩 앞/뒤 날짜를 확인해 데이터가 있는 첫 날을 찾는다.
+    // 이전은 최대 31일 전까지, 다음은 오늘을 넘지 않는다.
+    async function probeNavDate(cfg, cur, step) {
+        const d = new Date(+cur.slice(0, 4), +cur.slice(4, 6) - 1, +cur.slice(6, 8));
+        const todayKey = picksDateKey(new Date());
+        for (let i = 0; i < 31; i++) {
+            d.setDate(d.getDate() + step);
+            const key = picksDateKey(d);
+            if (step > 0 && key > todayKey) return null;
+            const day = d.getDay();
+            if (day === 0 || day === 6) continue;   // 주말은 데이터가 없으니 요청도 안 보낸다
+            try {
+                if (await cfg.hasData(key)) return key;
+            } catch (e) { /* 다음 날짜로 */ }
+        }
+        return null;
+    }
+
+    function currentPicksDateKey() {
+        return (startDateInputEl.value || '').replace(/-/g, '');
+    }
+
+    // 지금 탭의 날짜 목록이 있을 때만 끝 방향 버튼을 흐리게 한다(목록이 없으면 눌러 봐야 알 수 있으니 둘 다 켜 둔다)
+    function updatePicksDateNav() {
+        if (!picksDatePrevBtn || !picksDateNextBtn) return;
+        const cfg = dateNavConfig(activeDateNavTab());
+        const dates = (cfg && dateNavCache && dateNavCache.url === cfg.datesUrl) ? dateNavCache.dates : null;
+        if (!dates) {
+            picksDatePrevBtn.disabled = false;
+            picksDateNextBtn.disabled = false;
+            return;
+        }
+        const cur = currentPicksDateKey();
+        picksDatePrevBtn.disabled = !dates.some(d => d < cur);
+        picksDateNextBtn.disabled = !dates.some(d => d > cur);
+    }
+
+    let picksDateMoving = false;   // 하루씩 찾는 동안 연타로 요청이 겹치지 않게
+    async function movePicksDate(step) {
+        if (picksDateMoving) return;
+        picksDateMoving = true;
+        try {
+            await movePicksDateInner(step);
+        } finally {
+            picksDateMoving = false;
+        }
+    }
+
+    async function movePicksDateInner(step) {
+        const cfg = dateNavConfig(activeDateNavTab());
+        const cur = currentPicksDateKey();
+        if (!cfg || !cur) return;
+        const dates = await fetchNavDates(cfg);
+        const target = dates
+            ? (step < 0 ? [...dates].reverse().find(d => d < cur) : dates.find(d => d > cur))
+            : await probeNavDate(cfg, cur, step);
+        updatePicksDateNav();
+        if (!target) {
+            showDebugToast(`${step < 0 ? '이전' : '다음'} ${cfg.label} 데이터가 없습니다`);
+            return;
+        }
+        startDateInputEl.value = `${target.slice(0, 4)}-${target.slice(4, 6)}-${target.slice(6, 8)}`;
+        updatePicksDateNav();
+        loadData();
+    }
+
+    picksDatePrevBtn?.addEventListener('click', () => movePicksDate(-1));
+    picksDateNextBtn?.addEventListener('click', () => movePicksDate(1));
+    ruleFilterEl?.addEventListener('change', refreshDateNav);   // 저점매수 룰을 바꾸면 날짜 목록도 달라진다
 
     // 탭 전환 (드롭다운)
     const tabSelectEl = document.getElementById('tabSelect');
@@ -1167,8 +1721,11 @@
             // 저점매수와 동일하게 이 페이지 안에서 카드로 그린다 — 날짜 검색 없이 국장/미장만 선택.
             msStopTimer();
             loadData()
+        } else if (target.id === 'tab-scheduler') {
+            msStopTimer();
+            loadSchedulerTab();
         } else if (target.id === 'tab-picks') {
-            // 계산은 스케줄 잡(평일 09:30~20:00, 5분마다)이 미리 해두므로, 여기선 결과만 가볍게
+            // 계산은 스케줄 잡(평일 09:30~20:30, 5분마다)이 미리 해두므로, 여기선 결과만 가볍게
             // 조회한다. 2026-09-21: 날짜 검색 추가 — 기본은 오늘, loadData()가 날짜 변경 시
             // 다시 불러온다(tab-picks 분기 참고).
             msStopTimer();
@@ -1179,6 +1736,7 @@
             setDefaultDateToday(0, startDateInputEl);
             loadData()
         }
+        if (DATE_NAV_TABS.has(target.id)) refreshDateNav();   // ◀ ▶ 활성/비활성 표시
     }
 
     tabSelectEl?.addEventListener('change', () => {
@@ -1270,7 +1828,6 @@
     }
 
     ruleFilterEl.addEventListener('change', loadData);
-    interestVersionFilterEl.addEventListener('change', loadData);
     // 예측종목: 국장/미장을 고르면(ruleFilterEl과 동일한 방식) 다시 조회
     predictMarketFilterEl.addEventListener('change', loadData);
     stockSearchInputEl.addEventListener('input', applyStockSearchFilter);
@@ -1298,10 +1855,28 @@
         }, 0);
     });
 
-    // 오늘 날짜 기본값
+    // 달력 기본값 = 마지막 정규장 날짜(2026-11-29). 기간 달력(관심종목 등)은 그날부터 interval일 전 ~ 그날
+    // (예: 11-29(일)이면 11-27, 기간은 11-21 ~ 11-27). 휴장일은 서버 KRX_HOLIDAYS(auto_trading/kiwoom_api.py) —
+    // 서버 재시작 전 등으로 목록이 비어 있으면 주말만 건너뛴다.
+    const KRX_HOLIDAYS = new Set({{ (krx_holidays or [])|tojson }});
+    function isKrxBusinessDay(d) {
+        const day = d.getDay();
+        if (day === 0 || day === 6) return false;
+        const key = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+        return !KRX_HOLIDAYS.has(key);
+    }
+    // 개장일이라도 09:00 전이면 아직 그날 장이 안 열렸으니 이전 개장일
+    function lastRegularSessionDate() {
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        if (new Date().getHours() < 9) d.setDate(d.getDate() - 1);
+        for (let i = 0; i < 20 && !isKrxBusinessDay(d); i++) d.setDate(d.getDate() - 1);
+        return d;
+    }
+
     function setDefaultDateToday(interval=0, dateEl){
-        const now = new Date();
-        const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() - interval);
+        const base = lastRegularSessionDate();
+        const target = new Date(base.getFullYear(), base.getMonth(), base.getDate() - interval);
         const yyyy = target.getFullYear();
         const mm = String(target.getMonth() + 1).padStart(2, '0');
         const dd = String(target.getDate()).padStart(2, '0');
@@ -1404,7 +1979,7 @@
         </tr>
         <tr id="${detailId}" class="detail-row" style="display:none;">
           <td colspan="${thCount}">
-            ${hasImg ? `<img class="preview" src="https://chickchick.kr/image/stock-graphs/interest/${encoded_url}" alt="미리보기" />` : `<span class="hint">그래프 없음</span>`}
+            ${hasImg ? `<img class="preview" src="${stockGraphSrc(r)}" alt="미리보기" />` : `<span class="hint">그래프 없음</span>`}
           </td>
         </tr>`;
         }).join('');
@@ -1567,7 +2142,7 @@
 
     // ── 내 종목 (키움 모의투자 대시보드) ──────────────────────────────────
     const isGuestUser = {{ 'true' if current_user.get_id() == config.GUEST_USERNAME else 'false' }};
-    const MS_REASON_LABEL = { stop_loss: '손절', giveback_stop: '되돌림손절', trailing: '트레일링', trailing_gap: '트레일링', trailing_floor: '트레일링-보호선', target: '목표가', manual: '수동', fire: 'fire자동', stall: '정체보호', v8_buy: 'v8매수', v8_atr_stop: 'v8손절(ATR)', v8_trailing: 'v8트레일링', v8_take_profit: 'v8익절', v8_max_hold: 'v8보유상한', v8_buy_backfilled: 'v8매수(소급기록)', v8_sell_backfilled: 'v8매도(소급기록, 사유불명)', v8_trailing_backfilled: 'v8트레일링(소급기록)' };
+    const MS_REASON_LABEL = { stop_loss: '손절', giveback_stop: '되돌림손절', trailing: '트레일링', trailing_gap: '트레일링', trailing_floor: '트레일링-보호선', target: '목표가', manual: '수동', fire: 'fire자동', stall: '정체보호', flow_exit: '수급매도', v8_buy: 'v8매수', v8_atr_stop: 'v8손절(ATR)', v8_trailing: 'v8트레일링', v8_take_profit: 'v8익절', v8_max_hold: 'v8보유상한', v8_buy_backfilled: 'v8매수(소급기록)', v8_sell_backfilled: 'v8매도(소급기록, 사유불명)', v8_trailing_backfilled: 'v8트레일링(소급기록)' };
 
     // 매도 시 그 종목 보유수량 대비 이번에 판 비율 표시용 (전량/1/3/1/2 등)
     // holding_ratio = 이번 매도수량 / '이번 매도 직전' 보유수량이다 — 최초 매수수량이 아니다.
@@ -1634,17 +2209,45 @@
         if (Math.abs(v) >= man) return Math.round(v / man).toLocaleString('ko-KR') + '만원';
         return msFmtWon(v);
     }
+    // 금액을 조/억/만 단위 소수 1자리로: 1.2조 / 296.9억 / 3,512.3만 (만 미만은 원). 2026-11-17 추천 표 '거래대금' 칸.
+    // msFmtEok과 달리 '만' 단위도 소수 1자리이고 '원'을 붙이지 않는다.
+    function msFmtAmount1(n) {
+        if (n == null || !isFinite(Number(n))) return '-';
+        const v = Number(n);
+        const units = [[1_0000_0000_0000, '조'], [1_0000_0000, '억'], [1_0000, '만']];
+        for (const [u, name] of units) {
+            if (Math.abs(v) >= u) {
+                return (v / u).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + name;
+            }
+        }
+        return msFmtWon(v);
+    }
     function msFmtPct(n, decimals = 2) {
         if (n == null || !isFinite(Number(n))) return '-';
         const v = Number(n) * 100;
         return (v >= 0 ? '+' : '') + v.toFixed(decimals) + '%';
     }
+    // 2026-12-02 '등락률(3일)' 칸(추천·정규장 마감 후 참고·외국인 급증 표 공통): 오늘 등락률 + 괄호 안 3일 등락률(run3_pct).
+    // 처음엔 '3일간 등락률' 별도 칸이었는데 사용자 요청으로 한 칸으로 합쳤다. 기준은 job/interest_stock_picks.py RUN3_EXCLUDE_PCT와 같게.
+    const MS_RUN3_WARN_PCT = 20;
+    // 2026-12-02 두 칸으로 다시 분리(사용자 요청): 등락률(금일) / 등락률(3일).
+    function msChgTodayCellHtml(r) {
+        return `<td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>`;
+    }
+    function msChgRun3CellHtml(r) {
+        const v = r.run3_pct;
+        if (v == null) return `<td class="right">-</td>`;
+        const warn = Number(v) >= MS_RUN3_WARN_PCT;
+        const tip = warn ? ' title="3일 +20% 이상 — 백테스트에서 이후 10일 성과가 약했던 구간(추천 표에서는 제외)"' : ' title="오늘 포함 3거래일 누적 등락률"';
+        return `<td class="right ${msPnlClass(v)}"${warn ? ' style="font-weight:700;"' : ''}${tip}>${msFmtPct(v / 100)}</td>`;
+    }
+
     function msPnlClass(n) {
         const v = Number(n);
         return v > 0 ? 'ms-positive' : (v < 0 ? 'ms-negative' : '');
     }
 
-    function renderMyStocksSummary(summary) {
+    function renderMyStocksSummary(summary, holdings) {
         document.getElementById('ms-total-asset').textContent = msFmtWon(summary.total_asset);
 
         // 2026-09-16: "보유"는 이제 주문가능금액(kt00001 ord_alow_amt)이 아니라
@@ -1700,16 +2303,41 @@
         evltPlEl.className = 'value value-sub ' + msPnlClass(pnl);
     }
 
-    function renderMyStocksIndex(index, usdKrw) {
-        [['kospi', 'ms-index-kospi'], ['kosdaq', 'ms-index-kosdaq']].forEach(([key, elId]) => {
+    // idPrefix: 내 종목 탭 'ms-index', 추천종목 탭 'ms-picks-index'
+    function renderMyStocksIndex(index, usdKrw, idPrefix = 'ms-index') {
+
+        // 2026-12-03: 총 수익률 아래에 '전일 대비 평가금 증감'(오늘). 종목별 현재 평가금 v와 전일 대비 등락률 r로
+        // 전일 평가금 = v / (1 + r) 이라 증감 = v - v/(1+r), 비율은 전일 평가금 합계 대비. 등락률 없는 종목은 제외.
+        // 오늘 새로 산/판 수량도 전일 종가 기준으로 근사하므로 증권사 앱의 '오늘 손익'과 조금 다를 수 있다.
+        const dayEl = document.getElementById('ms-evlt-day');
+        if (dayEl) {
+            let diff = 0, prevSum = 0, n = 0;
+            (holdings || []).forEach(h => {
+                const v = Number(h.cur_price || 0) * Number(h.qty || 0);
+                const r = h.day_change_rate;
+                if (!(v > 0) || r == null || !isFinite(Number(r)) || Number(r) <= -1) return;
+                const prev = v / (1 + Number(r));
+                diff += v - prev; prevSum += prev; n++;
+            });
+            if (!n) {
+                dayEl.textContent = '';
+            } else {
+                const rate = prevSum > 0 ? diff / prevSum : 0;
+                const d = Math.round(diff);
+                dayEl.textContent = `${d >= 0 ? '+' : ''}${msFmtWon(d)} (${msFmtPct(rate)}, 오늘)`;
+                dayEl.className = 'value value-sub ' + msPnlClass(d);
+            }
+        }
+        [['kospi', `${idPrefix}-kospi`], ['kosdaq', `${idPrefix}-kosdaq`]].forEach(([key, elId]) => {
             const el = document.getElementById(elId);
+            if (!el) return;
             const idx = index && index[key];
             if (!idx) { el.textContent = '-'; el.className = 'value'; return; }
             el.textContent = `${idx.price.toLocaleString('ko-KR')} (${msFmtPct(idx.rate)})`;
             el.className = 'value ' + msPnlClass(idx.rate);
         });
         // 원달러 환율 — 키움 API엔 없어 네이버에서 따로 가져온다(등락 정보 없이 현재가만).
-        const fxEl = document.getElementById('ms-index-usdkrw');
+        const fxEl = document.getElementById(`${idPrefix}-usdkrw`);
         if (fxEl) fxEl.textContent = (usdKrw != null) ? usdKrw.toLocaleString('ko-KR') : '-';
     }
 
@@ -1806,6 +2434,8 @@
         // 레거시 stop_margin(손절선까지 여유)과 스케일은 다르지만, 둘 다 "0에 가까울수록
         // 청산 임박"이라는 방향성은 같다.
         profit_rate: h => Number(h.profit_rate ?? -Infinity),
+        // 2026-10-07: 보유일(D+n) 정렬 — v8/legacy 공통으로 state.hold_days를 쓴다.
+        hold_days: h => (h.v8 && h.v8.hold_days != null) ? Number(h.v8.hold_days) : -Infinity,
         stop_margin: h => {
             if (!h.v8) return -Infinity;
             if (h.v8.type === 'legacy' && h.v8.stop_margin != null) return Number(h.v8.stop_margin);
@@ -1868,14 +2498,19 @@
         return `<span class="ms-hold-badge ${cls}">D+${holdDays}/${maxHoldDays}</span>`;
     }
 
+    // 2026-10-07: 보유일 배지는 청산상태 텍스트에서 떼어 별도 컬럼(보유일)으로 분리했다.
+    function msHoldCellHtml(state) {
+        if (!state || state.hold_days == null) return '-';
+        return msHoldBadgeHtml(state.hold_days, state.max_hold_days);
+    }
+
     function msV8StateText(state) {
         if (!state) return '-';
-        const holdBadge = msHoldBadgeHtml(state.hold_days, state.max_hold_days);
         if (state.type === 'legacy') {
             // 2026-08-28: TRAILING_ENABLED=False라 트레일링/목표가는 표시할 게 없다 — 실제로
             // 동작 중인 손절(-6%, 재확인 대기)과 보유상한만 보여준다. 손절선 자체(-6%)는 고정값이라
             // 매번 안 보여주고, "그 선 대비 지금이 얼마나 위냐"만 간결하게 표기한다.
-            const parts = [holdBadge, `손절선 위 ${msFmtPct(state.stop_margin)}`];
+            const parts = [`손절선 위 ${msFmtPct(state.stop_margin)}`];
             if (state.watching) parts.push('손절 재확인 대기중');
             return parts.join(' · ');
         }
@@ -1885,7 +2520,7 @@
         // 트레일링(무장/해제)과 익절 '완료' 여부만 남긴다.
         const armTxt = state.trail_armed ? '무장' : '해제(재무장 대기)';
         const peakTxt = state.peak ? `고점${msFmtWon(state.peak)} · ` : '';
-        const parts = [holdBadge,
+        const parts = [
             // 2026-09-11: toFixed(0)이 1.5%를 "2%"로 반올림해버리는 버그 — TRAIL_PCT가
             // 5%처럼 정수였을 땐 안 드러났다가 1.5%로 바뀌면서 노출됨. 소수점 1자리로 두되
             // 정수면(5.0 등) ".0"을 떼서 자연스럽게 보이도록 Number()로 다시 파싱한다.
@@ -1955,11 +2590,31 @@
         return `<span class="ms-owned-badge ${cls}">${label}</span>`;
     }
 
-    function msStockNameCellHtml(name, code, logoUrl, auditInfo, suppressOwnedEnv) {
+    // 참고 표(첫 급등·외국인 급증)에서 같은 회차 추천 목록에도 있는 종목 — 보유(모의)와 같은 배지 모양(2026-11-29, 예전 ★ 대체)
+    function msInPicksBadgeHtml(inPicks) {
+        return inPicks ? '<span class="ms-owned-badge ms-in-picks-badge" title="위 추천 목록에도 있음">추천 종목</span>' : '';
+    }
+
+    // 2026-12-02: 추천 표 종목이 '외국인 지분율 급증' 표에도 있으면 붙이는 배지
+    let msForeignSurgeCodes = new Set();
+    function msForeignBadgeHtml(code) {
+        return msForeignSurgeCodes.has(code)
+            ? '<span class="ms-owned-badge ms-in-picks-badge" title="아래 외국인 지분율 급증 표에도 있음">외국인</span>' : '';
+    }
+
+    // 2026-12-02: 추천 표 종목이 맨 아래 'AI 추천 종목' 표에도 있으면 붙이는 배지
+    let msAiPickCodes = new Set();
+    function msAiBadgeHtml(code) {
+        return msAiPickCodes.has(code)
+            ? '<span class="ms-owned-badge ms-in-picks-badge" title="아래 AI 추천 종목 표에도 있음">AI 추천</span>' : '';
+    }
+
+    // extraBadgeHtml: 종목명 옆에 더 붙일 배지(예: msInPicksBadgeHtml)
+    function msStockNameCellHtml(name, code, logoUrl, auditInfo, suppressOwnedEnv, extraBadgeHtml) {
         return `<span class="ms-stock-name" data-stk-cd="${code}">
             ${msStockIconHtml(name, code, logoUrl)}
             <span class="ms-stock-info">
-                <span class="ms-stock-nm">${name ?? ''}${msAuditBadgeHtml(auditInfo)}${msOwnedBadgeHtml(code, suppressOwnedEnv)}</span>
+                <span class="ms-stock-nm">${name ?? ''}${msAuditBadgeHtml(auditInfo)}${msOwnedBadgeHtml(code, suppressOwnedEnv)}${extraBadgeHtml || ''}</span>
                 <span class="ms-stock-code">${code ?? ''}</span>
             </span>
         </span>`;
@@ -1988,10 +2643,11 @@
           <td class="right">${msFmtWon(evltAmt)}<br><span class="value-sub ms-sub-sort ${msPnlClass(pnl)}" data-sort="profit_rate">${pnlSubText}</span></td>
           <td class="right ${msPnlClass(h.day_change_rate)}">${msFmtPct(h.day_change_rate)}</td>
           <td class="right">${msFmtEok(h.trde_amt)}</td>
+          <td>${msHoldCellHtml(h.v8)}</td>
           <td class="ms-holding-v8-state">${msV8StateText(h.v8)}</td>
           <td class="right">${h.qty ?? 0}주</td>
           <td class="right">${msFmtWon(h.avg_price)}</td>
-          <td class="right ${msPnlClass(h.profit_rate)}">${msFmtWon(h.cur_price)}</td>
+          <td class="right ${msPnlClass(h.profit_rate)}">${msFmtWon(h.cur_price)}${h.price_src === 'NXT' ? ' <small title="넥스트레이드 프리마켓 가격 (KRX 08:00~09:00은 전일종가 고정)">프리</small>' : ''}</td>
           ${isGuestUser ? '' : `<td>
             <button type="button" class="btn btn-secondary ms-add-buy" data-stk-cd="${h.stk_cd}" data-stk-nm="${h.stk_nm ?? ''}">추가매수</button>
             <button type="button" class="btn btn-secondary ms-sell" data-stk-cd="${h.stk_cd}" data-stk-nm="${h.stk_nm ?? ''}" data-qty="${h.qty}">매도</button>
@@ -2093,38 +2749,411 @@
         renderMyStocksOrdersSortIndicators();
     }
 
-    async function loadInterestPicks(dateStr) {
+    async function loadInterestPicks(dateStr, silent) {
         // dateStr: yyyymmdd (startDateInputEl에서 옴). 비우면 지금까지의 최신 결과(latest.json).
+        // silent: 자동 갱신(2026-12-02) — '불러오는 중...'/실패 문구를 띄우지 않고 조용히 바꾼다.
         const statusEl = document.getElementById('ms-picks-status');
-        if (statusEl) statusEl.textContent = '불러오는 중...';
+        if (statusEl && !silent) statusEl.textContent = '불러오는 중...';
+        // 2026-12-02: 날짜를 바꾸면 이전 날짜의 '정규장 마감 후 참고' 표가 새 응답이 올 때까지 남아 있었다 → 바로 숨긴다.
+        // 또 늦게 도착한 이전 요청(자동 갱신 포함)이 새 날짜 화면을 덮어쓰지 않게 요청 번호로 걸러낸다.
+        const seq = ++msPicksLoadSeq;
+        if (!silent || dateStr !== msPicksShownDate) {
+            const acBlock = document.getElementById('ms-after-close-block');
+            if (acBlock) acBlock.style.display = 'none';
+        }
         try {
             const url = dateStr ? `/stocks/interest/data/picks?date=${dateStr}` : '/stocks/interest/data/picks';
             const res = await fetch(url);
             if (!res.ok) throw new Error('요청 실패');
             const data = await res.json();
-            renderInterestPicks(data, dateStr);
+            if (seq !== msPicksLoadSeq) return;   // 더 새 요청이 있다 — 이 응답은 버린다
+            const sameDate = !!silent && dateStr === msPicksShownDate;   // 자동 갱신이면 실제 현재가를 지우지 않고 값만 갱신한다
+            msPicksShownDate = dateStr;
+            renderInterestPicks(data, dateStr, sameDate);
+            // 2026-12-02: 마지막으로 화면을 갱신한 시각 + 자동 갱신 주기 표기 (짧게 강조했다가 원래 색으로)
+            const refreshedEl = document.getElementById('ms-picks-refreshed');
+            if (refreshedEl) {
+                const t = new Date();
+                const p2 = v => String(v).padStart(2, '0');
+                refreshedEl.textContent = `· 갱신 ${p2(t.getHours())}:${p2(t.getMinutes())}:${p2(t.getSeconds())} (${PICKS_REFRESH_INTERVAL_MS / 1000}초마다 자동)`;
+                refreshedEl.style.color = '#1a7f37';
+                setTimeout(() => { refreshedEl.style.color = '#6b7280'; }, 1500);
+            }
+            msNextPicksRefreshAt = Date.now() + PICKS_REFRESH_INTERVAL_MS;
+            loadPicksIndex(dateStr);
+            loadAiPicks(dateStr); // 2026-12-02 — 추천 표를 먼저 그려야 '추천 종목' 배지 비교가 맞다
         } catch (e) {
             console.error(e);
-            if (statusEl) statusEl.textContent = '조회 실패 — 다시 탭을 눌러보세요';
+            if (statusEl && !silent) statusEl.textContent = '조회 실패 — 다시 탭을 눌러보세요';
         }
     }
 
-    // 추천종목 헤더 클릭 정렬. '추천'/'상승여력'은 둘 다 같은 score 구간 경계로 갈리는
-    // 파생 라벨이라(_label/_upside_tier, job/interest_stock_picks.py), 문자열로 정렬하면
-    // 순서가 뒤죽박죽이라 원본 score로 정렬한다 — 2026-09-22 헤더 정렬 추가.
+    // 2026-12-02: 추천종목 탭이 열려 있으면 선택한 날짜(과거 포함)와 상관없이 30초마다 조용히 다시 불러온다.
+    // 서버 추천은 5분마다 생성되지만 수급·현재가 등 표시값이 더 자주 바뀐다. 숨겨진 브라우저 탭/다른 탭은 건너뛴다.
+    const PICKS_REFRESH_INTERVAL_MS = 30 * 1000;
+    let msPicksRefreshing = false;
+    let msPicksLoadSeq = 0;          // loadInterestPicks 요청 번호(늦게 온 이전 응답 무시용)
+    let msPicksShownDate;            // 지금 화면에 그려진 날짜(yyyymmdd 또는 비어 있음)
+    let msNextPicksRefreshAt = 0;
+
+    // 지수·환율(표시용 부가 정보) — 실패해도 추천 표에는 영향 없다. 내 종목 탭과 같은 /kiwoom/market-index 사용.
+    // 과거 날짜를 보고 있으면 그날 종가·등락률(/interest/data/market-index-history, 네이버 일별 시세)을 보여준다.
+    async function loadPicksIndex(dateStr) {
+        const noteEl = document.getElementById('ms-picks-index-note');
+        try {
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+            if (dateStr && dateStr !== todayStr) {
+                const res = await fetch(`/stocks/interest/data/market-index-history?date=${dateStr}`);
+                if (!res.ok) return;
+                const d = await res.json();
+                renderMyStocksIndex({kospi: d.kospi, kosdaq: d.kosdaq}, d.usdkrw ? d.usdkrw.price : null, 'ms-picks-index');
+                if (noteEl) {
+                    const base = (d.kospi || d.kosdaq || d.usdkrw || {}).date || d.date;
+                    noteEl.textContent = `(${Number(base.slice(5, 7))}/${Number(base.slice(8, 10))} 종가)`;
+                }
+                return;
+            }
+            if (noteEl) noteEl.textContent = '';
+            await initMsEnv();
+            const res = await fetch(`/stocks/kiwoom/market-index${msEnvQuery()}`);
+            if (!res.ok) return;
+            const d = await res.json();
+            renderMyStocksIndex(d.index || {}, d.usd_krw, 'ms-picks-index');
+        } catch (e) {
+            console.error('지수 조회 실패', e);
+        }
+    }
+
+    // 1초마다 '다음 갱신까지 N초' 표기, 0이 되면 갱신
+    setInterval(async () => {
+        const cdEl = document.getElementById('ms-picks-countdown');
+        if (getActiveTabTarget() !== '#tab-picks') return;
+        if (msPicksRefreshing) { if (cdEl) cdEl.textContent = '갱신 중...'; return; }
+        const remain = Math.max(0, Math.ceil((msNextPicksRefreshAt - Date.now()) / 1000));
+        if (cdEl) cdEl.textContent = msNextPicksRefreshAt ? `${remain}초 후 새로고침` : '';
+        if (remain > 0 || document.hidden || !msNextPicksRefreshAt) return;
+        const dateStr = (startDateInputEl.value || '').replace(/-/g, '');
+        msPicksRefreshing = true;
+        try { await loadInterestPicks(dateStr, true); } finally {
+            msPicksRefreshing = false;
+            msNextPicksRefreshAt = Date.now() + PICKS_REFRESH_INTERVAL_MS;   // 실패해도 30초 뒤 재시도
+        }
+    }, 1000);
+
+    // 추천종목 헤더 클릭 정렬. '추천'/'상승여력'은 파생 라벨이라(_label/_upside_tier,
+    // job/interest_stock_picks.py) 문자열로 정렬하면 순서가 뒤죽박죽이다 — 2026-09-22 헤더 정렬 추가.
+    // 2026-10-06: 적극매수에 수급 조건이 붙어 '점수 0.70 이상인데 매수'가 생겼다. 점수만으로 정렬하면
+    // 그런 종목이 적극매수 사이에 끼어 보이므로, 등급(적극매수>매수>관심) 먼저 묶고 그 안에서 점수순으로 한다.
+    // 기본 정렬(서버가 준 순서 = 점수순)도 같은 규칙을 적용한다.
+    // 2026-11-29: 등급 먼저 묶던 규칙 폐지(사용자 결정) — 수급 강등이 장중 잠정치 기준이라 없앴고(job/interest_stock_picks.py _label),
+    // 등급 우선 정렬은 ★4.0(수급 강등 '관심')이 ★3.5 '매수' 아래로 가서 순서가 틀린 것처럼 보였다. 이제 '추천' 헤더 정렬은 점수순이고,
+    // 기본 정렬은 서버 순서(점수 → 60일 고가 근접 = 실제 순위)를 그대로 쓴다.
+    const msPickScore = p => Number(p.points ?? (p.score != null ? p.score * 5 : -Infinity));
     const MS_PICKS_SORT_GETTERS = {
-        label: p => Number(p.score ?? -Infinity),
-        upside_tier: p => Number(p.score ?? -Infinity),
+        label: msPickScore,
+        upside_tier: msPickScore,
         today_price_change_pct: p => Number(p.today_price_change_pct ?? -Infinity),
+        run3_pct: p => Number(p.run3_pct ?? -Infinity),
         trading_value_change_pct: p => Number(p.trading_value_change_pct ?? -Infinity),
+        current_trading_value: p => Number(p.current_trading_value ?? -Infinity),
         foreign_net: p => Number(p.foreign_net ?? -Infinity),
         institution_net: p => Number(p.institution_net ?? -Infinity),
+        foreign_hold_chg5: p => Number(p.foreign_hold_chg5 ?? -Infinity),
     };
-    let msPicksSort = { key: null, dir: 'desc' };  // key=null이면 서버가 준 순서(점수 내림차순) 그대로
+
+    // 외국인 지분율 + 5거래일 변화(%p). +2%p 이상은 '급증'으로 굵게(job/interest_stock_picks.py FOREIGN_SURGE_PP).
+    const MS_FOREIGN_SURGE_PP = 2.0;
+    function msForeignHoldHtml(p) {
+        if (p.foreign_hold_ratio == null) return '-';
+        const hold = `${Number(p.foreign_hold_ratio).toFixed(1)}%`;
+        if (p.foreign_hold_chg5 == null) return hold;
+        const ch = Number(p.foreign_hold_chg5);
+        const chText = `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%p`;
+        const surge = ch >= MS_FOREIGN_SURGE_PP;
+        const title = `기준일 ${p.foreign_flow_date ?? '-'}, 외국인 순매수(직전 5일 합계) ${p.foreign_net5_eok != null ? p.foreign_net5_eok + '억' : '-'}`;
+        return `<span title="${title}">${hold} <span class="${msPnlClass(ch)}"${surge ? ' style="font-weight:700;"' : ''}>(${chText}${surge ? ' 급증' : ''})</span></span>`;
+    }
+
+    // 외국인 지분율 헤더 둘째 줄: 실제 데이터 기준일을 보여준다(2026-11-14). 수집은 평일 18:40인데
+    // 네이버가 그날 값을 늦게 반영해 기준일이 '전 거래일'보다 하루 더 늦을 때가 있다(11/13 수집분 = 11/12).
+    // 오늘이 아니라는 걸 분명히 하려고 날짜를 직접 쓴다.
+    function renderForeignBasis(data) {
+        const dates = [...(data.picks || []), ...(data.foreign_surge || []), ...(data.first_jump || [])]
+            .map(r => r.foreign_flow_date).filter(Boolean).sort();
+        const basis = dates.length ? dates[dates.length - 1] : null;
+        const t = new Date();
+        const todayIso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+        const text = !basis ? '(매일 18:40 수집)'
+            : (basis === todayIso ? '(오늘 장 기준)'
+               : `(${Number(basis.slice(5, 7))}/${Number(basis.slice(8, 10))} 장 기준 · 오늘 아님)`);
+        document.querySelectorAll('.ms-foreign-basis').forEach(el => {
+            el.textContent = text;
+            el.title = basis ? `외국인 지분율은 ${basis} 장 마감 값입니다. 평일 18:40에 수집하며 오늘 장중 변화는 반영되지 않습니다.` : '';
+        });
+    }
+
+    // 참고 목록 빈 결과 행. 공통 CSS(style.css td.empty::before)가 data-empty-text만 보여주므로 꼭 넣는다 —
+    // 2026-11-16: 빠져 있어서 빈 말풍선만 보였다.
+    function msEmptyRowHtml(tableSel, msg = '조회 결과가 없어요') {
+        const n = document.querySelectorAll(`${tableSel} thead tr th`).length || 1;
+        return `<tr><td colspan="${n}" class="empty" data-empty-text="${msg}">${msg}</td></tr>`;
+    }
+
+    // 참고 목록(첫 급등/외국인 급증) 블록 헤더: 데이터가 없는 옛 파일이면 블록째 숨기고, 있으면 건수·조건을 채운다.
+    function msSubBlockHeader(prefix, rows, ruleText) {
+        const block = document.getElementById(`ms-${prefix}-block`);
+        if (!block) return false;
+        if (rows == null) { block.style.display = 'none'; return false; }
+        block.style.display = '';
+        document.getElementById(`ms-${prefix}-count`).textContent = `${rows.length}건`;
+        document.getElementById(`ms-${prefix}-rule`).textContent = ruleText;
+        return true;
+    }
+
+    function renderFirstJump(data) {
+        const tbody = document.querySelector('#table-first-jump tbody');
+        msSubRows['table-first-jump'] = [];   // 2026-12-02: 0건/숨김일 때 이전 날짜 행이 정렬 재렌더로 되살아나지 않게 비운다
+        const rows = msFirstJumpRows(data);   // 2026-11-14 이전 파일/구버전 스냅샷엔 없음(null)
+        if (!tbody || !msSubBlockHeader('first-jump', rows,
+                `조건: ${data.first_jump_rule || ''}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 백테스트에선 8~10% 구간이 가장 좋았음${msHiddenNote(rows)}`)) return;
+        if (!rows.length) {
+            tbody.innerHTML = msEmptyRowHtml('#table-first-jump', rows.hidden ? `★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 종목이 없어요 (${rows.hidden}건 숨김)` : undefined);
+            return;
+        }
+        msSetSubRows('table-first-jump', rows);
+    }
+
+    // 2026-11-29: 15:20 확정 목록 이후 회차에서 새로 들어온 종목 / 15:20 목록에서 빠진 종목(매수 목록 아님).
+    function renderAfterClose(data) {
+        const block = document.getElementById('ms-after-close-block');
+        const tbody = document.querySelector('#table-after-close tbody');
+        const ac = data.after_close;
+        if (!block || !tbody) return;
+        msSubRows['table-after-close'] = [];   // 2026-12-02: 위와 같은 이유
+        if (!data.fixed || !ac) { block.style.display = 'none'; return; }
+        block.style.display = '';
+        const rows = ac.new_picks || [];
+        const dropped = ac.dropped || [];
+        document.getElementById('ms-after-close-count').textContent = `${rows.length}건`;
+        const at = ac.generated_at ? new Date(ac.generated_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '-';
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+        document.getElementById('ms-after-close-rule').innerHTML =
+            `${at} 회차 기준. 16:00 이후 동시호가·애프터마켓 가격이 반영된 결과라 백테스트(15:20 신호 → 당일 종가 매수)와 맞지 않아 매수 목록에 넣지 않습니다.`
+            + (dropped.length ? `<br>15:20 목록에서 빠진 종목: ${dropped.map(d => esc(d.stock_name || d.stock_code)).join(', ')}` : '');
+        if (!rows.length) {
+            tbody.innerHTML = msEmptyRowHtml('#table-after-close', '15:20 이후 새로 들어온 종목이 없어요');
+            return;
+        }
+        msSetSubRows('table-after-close', rows);
+    }
+
+    // 2026-11-29: 참고 표(외국인 지분율 급증·첫 급등)는 추천 점수 2.0(5점 만점) 미만을 화면에서 뺀다
+    // (외국인 급증 처음 1.0 → 같은 날 2.0, 첫 급등도 같은 기준) — v2 points(5점 만점) 2.0 미만. 점수가 없으면(구버전) 그대로 둔다.
+    // ⚠️ 외국인 급증은 서버가 지분율 변화 상위 FOREIGN_SURGE_LIST_N(20)개만 저장하므로, 뺀 만큼 20개보다 적게 보일 수 있다.
+    const MS_SUB_MIN_SCORE5 = 2.0;
+    function msMinScoreRows(rows) {
+        if (rows == null) return null;   // 2026-11-14 이전 파일엔 없음(null) — 블록 자체를 숨긴다
+        const shown = rows.filter(r => r.points == null || Number(r.points) >= MS_SUB_MIN_SCORE5);
+        shown.hidden = rows.length - shown.length;   // 2026-12-02: 점수가 낮아 숨긴 건수 — 건수·빈 표 문구에 표시
+        return shown;
+    }
+    const msHiddenNote = rows => (rows && rows.hidden) ? ` (★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 미만 ${rows.hidden}건 숨김)` : '';
+    function msForeignSurgeRows(data) { return msMinScoreRows(data.foreign_surge); }
+    function msFirstJumpRows(data) { return msMinScoreRows(data.first_jump); }
+
+    function renderForeignSurge(data) {
+        const tbody = document.querySelector('#table-foreign-surge tbody');
+        msSubRows['table-foreign-surge'] = [];   // 2026-12-02: 위와 같은 이유
+        const rows = msForeignSurgeRows(data);
+        if (!tbody || !msSubBlockHeader('foreign-surge', rows,
+                `조건: ${data.foreign_surge_rule || ''}${(data.foreign_surge_rule || '').includes('보유') ? '' : `, 현재 보유 ${MS_FOREIGN_SURGE_MIN_HOLD}% 미만은 회색`}, 추천 점수 ★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 · 유동성 종목 전체 대상${msHiddenNote(rows)}`)) return;
+        if (!rows.length) {
+            tbody.innerHTML = msEmptyRowHtml('#table-foreign-surge', rows.hidden ? `★ ${MS_SUB_MIN_SCORE5.toFixed(1)} 이상 종목이 없어요 (${rows.hidden}건 숨김)` : undefined);
+            return;
+        }
+        msSetSubRows('table-foreign-surge', rows);
+    }
+
+    // ── 참고 표 헤더 정렬(2026-11-29) — 첫 급등·외국인 지분율 급증·정규장 마감 후 참고.
+    // 추천 표(msPicksSort)와 같은 규칙: 같은 헤더를 다시 누르면 방향 반전, 다른 헤더면 내림차순부터.
+    // 정렬 상태는 표마다 따로 두고, 날짜를 바꿔 다시 불러와도 유지한다. 값이 없으면 내림차순에서 맨 뒤.
+    const MS_SUB_SORT_GETTERS = {
+        score: r => Number(r.points ?? (r.score != null ? r.score * 5 : -Infinity)),
+        today_price_change_pct: r => Number(r.today_price_change_pct ?? -Infinity),
+        run3_pct: r => Number(r.run3_pct ?? -Infinity),
+        current_trading_value: r => Number(r.current_trading_value ?? -Infinity),
+        trading_value_change_pct: r => Number(r.trading_value_change_pct ?? -Infinity),
+        foreign_net: r => Number(r.foreign_net ?? -Infinity),
+        institution_net: r => Number(r.institution_net ?? -Infinity),
+        foreign_hold_chg5: r => Number(r.foreign_hold_chg5 ?? -Infinity),
+        foreign_net5_eok: r => Number(r.foreign_net5_eok ?? -Infinity),
+        // AI 추천 종목 표(2026-12-02)
+        signal_date: r => Number(r.date_raw ?? -Infinity),
+        proba: r => Number(r.proba ?? -Infinity),
+        ret_pct: r => Number(r.ret_pct ?? -Infinity),
+        max_ret_pct: r => Number(r.max_ret_pct ?? -Infinity),
+        elapsed: r => Number(r.elapsed ?? -Infinity),
+    };
+    const msSubSort = {};   // tableId → { key, dir }
+    const msSubRows = {};   // tableId → 마지막으로 받은(필터 후) 행, 정렬 전 원래 순서
+    const MS_SUB_ROW_HTML = {
+        'table-first-jump': r => msFirstJumpRowHtml(r),
+        'table-foreign-surge': r => msForeignSurgeRowHtml(r),
+        'table-ai-picks': r => msAiPickRowHtml(r),
+        'table-after-close': r => msPickRowHtml(r, false),
+    };
+
+    function msSetSubRows(tableId, rows) {
+        msSubRows[tableId] = rows || [];
+        msRenderSubRows(tableId);
+    }
+
+    function msRenderSubRows(tableId) {
+        const tbody = document.querySelector(`#${tableId} tbody`);
+        if (!tbody) return;
+        const st = msSubSort[tableId];
+        const get = st && MS_SUB_SORT_GETTERS[st.key];
+        let rows = msSubRows[tableId] || [];
+        if (get) {
+            const sign = st.dir === 'asc' ? 1 : -1;
+            rows = rows.slice().sort((a, b) => {
+                const d = get(a) - get(b);
+                return Number.isNaN(d) ? 0 : sign * d;   // 둘 다 값 없음(-Infinity - -Infinity) 등
+            });
+        }
+        // 2026-12-03: 외국인 급증 표는 보유 10%↑ 행 → 회색 행(msFsLowHold) 순. 각 묶음 안에서는 위 정렬(또는 원래 순서) 유지
+        if (tableId === 'table-foreign-surge') {
+            rows = [...rows.filter(r => !msFsLowHold(r)), ...rows.filter(r => msFsLowHold(r))];
+        }
+        tbody.innerHTML = rows.map(MS_SUB_ROW_HTML[tableId]).join('');
+        document.querySelectorAll(`#${tableId} thead [data-sort]`).forEach(el => {
+            const active = !!st && el.dataset.sort === st.key;
+            el.classList.toggle('ms-sorted', active);
+            el.dataset.sortDir = active ? st.dir : '';
+        });
+    }
+
+    Object.keys(MS_SUB_ROW_HTML).forEach(tableId => {
+        document.querySelector(`#${tableId} thead`)?.addEventListener('click', (e) => {
+            const el = e.target.closest('[data-sort]');
+            if (!el) return;
+            const key = el.dataset.sort;
+            const cur = msSubSort[tableId];
+            msSubSort[tableId] = (cur && cur.key === key)
+                ? { key, dir: cur.dir === 'asc' ? 'desc' : 'asc' }
+                : { key, dir: 'desc' };
+            if (msSubRows[tableId] && msSubRows[tableId].length) msRenderSubRows(tableId);
+        });
+    });
+
+    function msFirstJumpRowHtml(r) {
+        return `
+        <tr>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks)), r)}</td>
+          <td class="right">${msScore5(r.points)}</td>
+          ${msPicksPriceCellsHtml(r)}
+          <td class="right ${msPnlClass(r.today_price_change_pct)}">${msFmtPct((r.today_price_change_pct || 0) / 100)}</td>
+          <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
+          <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
+          <td class="right">${r.clv != null ? Number(r.clv).toFixed(2) : '-'}</td>
+          <td class="right">${r.ma60_gap != null ? (r.ma60_gap >= 0 ? '+' : '') + Number(r.ma60_gap).toFixed(1) + '%' : '-'}</td>
+          <td class="right">${msForeignHoldHtml(r)}</td>
+        </tr>`;
+    }
+
+    // 2026-12-03 현재 보유 비중 10% 미만은 회색 배경(행은 남김). job/interest_stock_picks.py FOREIGN_SURGE_MIN_HOLD와 같게 —
+    // 2년 백테스트: 급증 중 보유 10%↑ 10일 시장 대비 +2.4%p, 3~7%는 -0.9~-1.5%p(바닥에서 튄 급증이 약함, 빛샘전자 사례).
+    const MS_FOREIGN_SURGE_MIN_HOLD = 10;
+    const msFsLowHold = r => r.foreign_hold_ratio != null && Number(r.foreign_hold_ratio) < MS_FOREIGN_SURGE_MIN_HOLD;
+    function msForeignSurgeRowHtml(r) {
+        const low = msFsLowHold(r);
+        const lowAttr = low ? ` class="ms-fs-low-hold" title="외국인 보유 비중 ${Number(r.foreign_hold_ratio).toFixed(1)}% — ${MS_FOREIGN_SURGE_MIN_HOLD}% 미만. 2년 백테스트에서 보유 10% 미만 급증은 10일 성과가 시장보다 약했음(10%↑ +2.4%p)"` : '';
+        return `
+        <tr${lowAttr}>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(r.in_picks) + msAiBadgeHtml(r.stock_code)), r)}</td>
+          <td class="right">${msScore5(r.points)}</td>
+          <td class="right ${msPnlClass(r.foreign_net5_eok)}">${r.foreign_net5_eok != null ? Number(r.foreign_net5_eok).toLocaleString('ko-KR') + '억' : '-'}</td>
+          <td class="right ${msPnlClass(r.foreign_net)}">${r.foreign_net != null ? msFmtEok(r.foreign_net) : '-'}</td>
+          <td class="right">${msForeignHoldHtml(r)}</td>
+          ${msPicksPriceCellsHtml(r)}
+          ${msChgTodayCellHtml(r)}
+          ${msChgRun3CellHtml(r)}
+          <td class="right">${r.current_trading_value != null ? msFmtAmount1(r.current_trading_value) : '-'}</td>
+          <td class="right">${r.trading_value_change_pct != null ? msFmtPct(r.trading_value_change_pct / 100, 0) : '-'}</td>
+        </tr>`;
+    }
+
+    // ── AI 추천 종목(2026-12-02) — 국장 LGBM 매수 신호 중 기준일에 보유 기간 안의 종목.
+    // 서버(app/stock.py get_predict_active_kr)가 정규장 종가로 신호가·현재가·최고 수익·목표 도달일을 계산해 준다.
+    let msAiPicksToken = 0;
+    async function loadAiPicks(dateStr) {
+        const token = ++msAiPicksToken;
+        let data = null;
+        try {
+            const res = await fetch(dateStr ? `/stocks/interest/data/predict/active?date=${dateStr}`
+                                            : '/stocks/interest/data/predict/active');
+            if (!res.ok) throw new Error('요청 실패');
+            data = await res.json();
+        } catch (e) {
+            console.error(e);
+        }
+        if (token !== msAiPicksToken) return;   // 그 사이 다른 날짜를 골랐으면 버린다
+        renderAiPicks(data);
+    }
+
+    function renderAiPicks(data) {
+        const tbody = document.querySelector('#table-ai-picks tbody');
+        const rows = data ? (data.rows || []) : null;
+        // 2026-12-02: AI 추천 종목은 추천 표보다 늦게 도착하므로, 코드 집합을 갱신하고 추천 표 행을 다시 그려 'AI 추천' 배지를 반영
+        msAiPickCodes = new Set((rows || []).map(r => r.stock_code));
+        if (lastInterestPicks && lastInterestPicks.length) renderInterestPicksRows(msSortPicks(lastInterestPicks));
+        ['table-after-close', 'table-foreign-surge'].forEach(id => {
+            if (msSubRows[id] && msSubRows[id].length) msRenderSubRows(id);
+        });
+        const first = (rows && rows[0]) || {};
+        const horizon = first.horizon ?? 10;
+        const target = first.target_pct ?? 7;
+        const ref = data && data.date ? `${Number(data.date.slice(4, 6))}/${Number(data.date.slice(6, 8))}` : '오늘';
+        const rule = rows == null ? '조회 실패 — 다시 탭을 눌러보세요'
+            : `국장 AI(LGBM) 매수 신호 중 ${ref} 기준 보유 기간(신호 다음 거래일부터 ${horizon}거래일) 안의 종목 · `
+              + `목표: ${horizon}거래일 안에 종가 +${target}% · 가격은 정규장 종가 기준 · 같은 종목이 여러 날 신호를 내면 따로 표시`;
+        if (!tbody || !msSubBlockHeader('ai-picks', rows || [], rule)) return;
+        if (!rows || !rows.length) {
+            tbody.innerHTML = msEmptyRowHtml('#table-ai-picks', rows ? '보유 기간 안의 AI 신호가 없어요' : '조회 실패');
+            return;
+        }
+        msSetSubRows('table-ai-picks', rows);
+    }
+
+    function msAiPickRowHtml(r) {
+        const inPicks = (lastInterestPicks || []).some(p => p.stock_code === r.stock_code);
+        const md = s => s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : '-';
+        const won = v => v != null ? msFmtWon(Math.round(Number(v))) : '-';
+        const pct = v => v != null ? msFmtPct(Number(v) / 100, 1) : '-';
+        const targetHtml = won(r.target_price)
+            + (r.hit_date ? `<br><small class="ms-positive" style="font-weight:700;" title="종가가 목표가 이상이 된 첫날">도달 ${md(r.hit_date)}</small>` : '');
+        const done = r.elapsed >= r.horizon;
+        return `
+        <tr>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(r.stock_name, r.stock_code, null, null, undefined, msInPicksBadgeHtml(inPicks) + msForeignBadgeHtml(r.stock_code)), r,
+                r.graph_file ? `https://chickchick.kr/image/lgbm-stocks/kr/${encodeURIComponent(r.graph_file)}` : '')}</td>
+          <td>${md(r.date)}</td>
+          <td class="right">${r.proba != null ? Number(r.proba).toFixed(1) + '%' : '-'}</td>
+          <td class="right">${won(r.signal_price)}</td>
+          <td class="right" title="${r.current_date ? r.current_date + ' 종가' : ''}">${won(r.current_price)}</td>
+          <td class="right ${msPnlClass(r.ret_pct)}">${pct(r.ret_pct)}</td>
+          <td class="right ${msPnlClass(r.max_ret_pct)}">${pct(r.max_ret_pct)}</td>
+          <td class="right">${targetHtml}</td>
+          <td class="right" title="${r.elapsed}거래일 경과">${done ? '만기' : `${r.elapsed}/${r.horizon}일`}</td>
+        </tr>`;
+    }
+
+    let msPicksSort = { key: null, dir: 'desc' };  // key=null이면 기본 정렬(서버가 준 순위 그대로)
 
     function msSortPicks(picks) {
         const get = msPicksSort.key && MS_PICKS_SORT_GETTERS[msPicksSort.key];
-        if (!get) return picks;
+        if (!get) return picks.slice();
         const sign = msPicksSort.dir === 'asc' ? 1 : -1;
         return picks.slice().sort((a, b) => sign * (get(a) - get(b)));
     }
@@ -2137,15 +3166,18 @@
         });
     }
 
-    function renderInterestPicks(data, requestedDate) {
+    function renderInterestPicks(data, requestedDate, keepLive) {
         const statusEl = document.getElementById('ms-picks-status');
         const discEl = document.getElementById('ms-picks-disclaimer');
         const countEl = document.getElementById('count');
         const picks = data.picks || [];
-        lastInterestPicks = picks;   // "'매수' 이상 전체 자동매수 예약" 버튼 + 헤더 정렬이 참조하는 원본(정렬 전) 목록
+        lastInterestPicks = picks;   // "'적극매수' 전체 자동매수 예약" 버튼 + 헤더 정렬이 참조하는 원본(정렬 전) 목록
+        // 그래프 파일명 날짜: 추천을 만든 날(generated_at). 없으면 조회한 날짜/오늘.
+        msPicksGraphDate = data.generated_at ? String(data.generated_at).slice(0, 10).replace(/-/g, '')
+            : (requestedDate || `${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getDate()).padStart(2, '0')}`);
 
         // "검색 결과" 헤더의 건수 배지 — 관심종목/예측종목 등 다른 탭이 마지막으로 남겨둔
-        // 값이 그대로 보이던 문제(2026-09-08) — 이 탭은 항상 top 10이라 픽 개수로 갱신한다.
+        // 값이 그대로 보이던 문제(2026-09-08) — 이 탭은 항상 top N(2026-11-29부터 8)이라 픽 개수로 갱신한다.
         if (countEl) countEl.textContent = `${picks.length}건`;
 
         // requestedDate(yyyymmdd)가 오늘이 아니면 "그 날짜 기준"임을 밝혀서, 최신 결과로
@@ -2155,23 +3187,97 @@
         const isPastDate = !!requestedDate && requestedDate !== todayStr;
         // 과거 날짜 조회면 '가격'(추천 당시 가격) 컬럼을 보이고, '현재가'엔 실제 현재가를 채운다.
         msPicksShowLive = isPastDate;
-        msPicksLivePrice.clear();   // 다시 불러올 때마다 실제 현재가를 새로 조회
+        // 날짜를 바꿔 다시 불러올 때마다 실제 현재가를 새로 조회. 같은 날짜의 30초 자동 갱신(keepLive)은 이전 값을 유지해
+        // '조회 중...'이 30초마다 깜박이거나, 조회가 30초 넘게 걸릴 때 영원히 남는 일이 없게 한다(값은 아래에서 다시 갱신).
+        if (!keepLive) msPicksLivePrice.clear();
         const pricePickTh = document.getElementById('th-picks-price');
         if (pricePickTh) pricePickTh.style.display = isPastDate ? '' : 'none';
+        // 아래 참고 표(외국인 지분율 급증·첫 급등)도 같은 규칙(2026-11-29)
+        document.querySelectorAll('#tab-picks th.picks-past-price')
+            .forEach(th => { th.style.display = isPastDate ? '' : 'none'; });
 
         if (statusEl) {
             const dateLabel = isPastDate
                 ? `${requestedDate.slice(0, 4)}-${requestedDate.slice(4, 6)}-${requestedDate.slice(6, 8)} `
                 : '';
-            statusEl.textContent = data.generated_at
-                ? `${dateLabel}생성 시각: ${new Date(data.generated_at).toLocaleString('ko-KR')} (평일 09:30~20:00, 5분마다 자동 갱신)`
-                : (isPastDate ? `${dateLabel}에 생성된 추천이 없어요` : '아직 생성된 추천이 없어요 (평일 09:30~20:00, 5분마다 자동 생성됩니다)');
+            // 2026-11-29: 15:20 이후엔 서버가 15:20 회차를 확정 목록으로 준다(data.fixed, load_display_picks).
+            const fixedHm = data.fixed_hhmm ? `${data.fixed_hhmm.slice(0, 2)}:${data.fixed_hhmm.slice(2)}` : '';
+            if (!data.generated_at) {
+                statusEl.textContent = isPastDate ? `${dateLabel}에 생성된 추천이 없어요`
+                                                  : '아직 생성된 추천이 없어요 (평일 09:30부터 5분마다 자동 생성됩니다)';
+            } else if (data.fixed) {
+                statusEl.textContent = `${dateLabel}${fixedHm} 확정 목록 (모의 자동매수와 같은 목록) · 정규장 마감 후 변경은 아래 '정규장 마감 후 참고'`;
+            } else {
+                statusEl.textContent = `${dateLabel}생성 시각: ${new Date(data.generated_at).toLocaleString('ko-KR')} `
+                    + '(평일 09:30부터 5분마다 갱신, 15:20 목록으로 확정)';
+            }
         }
         if (discEl) discEl.textContent = data.disclaimer || '';
 
+        // 2026-12-02: 아래 '외국인 지분율 급증' 표(화면에 보이는 행 기준)에 있는 종목은 추천 표 종목명에 '외국인' 배지
+        // 2026-12-03: 보유 비중 10% 미만으로 회색 배경인 행(msFsLowHold)은 배지를 붙이지 않는다(사용자 요청)
+        msForeignSurgeCodes = new Set((msForeignSurgeRows(data) || []).filter(r => !msFsLowHold(r)).map(r => r.stock_code));
         renderInterestPicksRows(msSortPicks(picks));
-        if (isPastDate) loadPicksLivePrices(picks);
+        renderAfterClose(data);
+        renderFirstJump(data);
+        renderForeignSurge(data);
+        renderForeignBasis(data);
+        if (isPastDate) loadPicksLivePrices(!!keepLive, [...picks, ...((data.after_close || {}).new_picks || []),
+                                             ...(msFirstJumpRows(data) || []), ...(msForeignSurgeRows(data) || [])]);
     }
+
+    // ── 추천종목 그래프 버튼 (2026-12-03) — 추천 / 정규장 마감 후 참고 / 외국인 지분율 급증 표의 '추천 점수' 칸.
+    // 실시간 탭과 같은 이미지(/image/stock-graphs/interest/{YYYYMMDD} {종목명} [{코드}].webp)를 연다. 파일은 서버가 추천을 만들 때
+    // 없는 것만 만든다(job/interest_stock_picks.py ensure_pick_graphs) — 파일명 규칙을 바꾸면 양쪽을 같이 고칠 것.
+    let msPicksGraphDate = '';                   // 지금 보는 추천 목록의 날짜(YYYYMMDD) — renderInterestPicks가 채운다
+    const MS_GRAPH_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" '
+        + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>';
+    const msEscAttr = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+    // url을 주면 그 이미지를 연다(2026-12-03 AI 추천 종목 표: LGBM이 만든 그래프 /image/lgbm-stocks/kr/<graph_file>).
+    // 없으면 추천 그래프(msPickGraphUrl).
+    function msGraphBtnHtml(r, url) {
+        if (!r || !r.stock_code || !r.stock_name) return '';
+        return `<button type="button" class="ms-graph-btn" data-code="${msEscAttr(r.stock_code)}" data-name="${msEscAttr(r.stock_name)}"${url ? ` data-url="${msEscAttr(url)}"` : ''} `
+            + `title="그래프 보기" aria-label="그래프 보기">${MS_GRAPH_SVG}</button>`;
+    }
+    // 2026-12-03 종목명 칸 + 오른쪽 끝 그래프 버튼(추천·정규장 마감 후 참고·외국인 급증·첫 급등·AI 추천 표)
+    function msNameWithGraphBtn(nameHtml, r, url) {
+        const btn = msGraphBtnHtml(r, url);
+        return btn ? `<div class="ms-name-graph">${nameHtml}${btn}</div>` : nameHtml;
+    }
+    function msPickGraphUrl(code, name) {
+        return `https://chickchick.kr/image/stock-graphs/interest/${encodeURIComponent(`${msPicksGraphDate} ${name} [${code}].webp`)}`;
+    }
+    function msOpenPickGraph(code, name, lgbmUrl) {
+        let ov = document.getElementById('ms-graph-overlay');
+        if (!ov) {
+            ov = document.createElement('div');
+            ov.id = 'ms-graph-overlay';
+            ov.innerHTML = '<div class="ms-graph-box"><button type="button" class="crop-x" title="닫기 (Esc)"><i class="fas fa-times"></i></button>'
+                + '<div class="ms-graph-scroll"><div class="ms-graph-head"><span class="ms-graph-title"></span></div>'
+                + '<img class="ms-graph-img" alt="그래프" /></div></div>';
+            document.body.appendChild(ov);
+            const close = () => { ov.style.display = 'none'; ov.querySelector('.ms-graph-img').removeAttribute('src'); };
+            ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('.crop-x')) close(); });
+            document.addEventListener('keydown', e => { if (e.key === 'Escape' && ov.style.display !== 'none') close(); });
+        }
+        // 2026-12-03: 그래프가 아직 없으면 빈 모달 대신 토스트(common.js showDebugToast)로 알린다 —
+        // 이미지를 먼저 받아보고(브라우저 캐시에 남아 바로 뜸) 성공했을 때만 모달을 연다.
+        const url = lgbmUrl || msPickGraphUrl(code, name);
+        const probe = new Image();
+        probe.onload = () => {
+            ov.querySelector('.ms-graph-title').textContent = `${name} (${code})`;
+            ov.querySelector('.ms-graph-img').src = url;
+            ov.style.display = 'flex';
+        };
+        probe.onerror = () => showDebugToast(lgbmUrl ? `${name} AI 추천 그래프를 찾지 못했어요.`
+            : `${name} 그래프가 아직 없어요. 추천이 만들어지고 1~2분 안에 자동 생성됩니다.`, 4000);
+        probe.src = url;
+    }
+    document.addEventListener('click', e => {
+        const b = e.target.closest('.ms-graph-btn');
+        if (b) msOpenPickGraph(b.dataset.code, b.dataset.name, b.dataset.url);
+    });
 
     let msPicksShowLive = false;                 // 과거 날짜 조회 중이면 true — 가격/현재가 컬럼을 나눠 보여준다
     const msPicksLivePrice = new Map();          // stock_code → 실제 현재가 (정렬로 재렌더돼도 유지)
@@ -2185,13 +3291,24 @@
         if (!(base > 0)) return msFmtWon(live);
         const pct = (live / base - 1) * 100;
         const pctText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
-        return `<span class="${msPnlClass(pct)}">${msFmtWon(live)}(${pctText})</span>`;
+        // 괄호 안 등락이 ±10% 이상(표시값 기준)이면 외국인 지분율 '급증' 표시와 같은 굵기(700)로 강조(2026-11-29)
+        const bold = Math.abs(Number(pct.toFixed(1))) >= 10 ? ' style="font-weight:700;"' : '';
+        return `<span class="${msPnlClass(pct)}">${msFmtWon(live)}<span${bold}>(${pctText})</span></span>`;
     }
 
-    async function loadPicksLivePrices(picks) {
+    // 가격 칸: 오늘이면 [현재가], 과거 날짜면 [실제 현재가(당시 대비 %)][당시 가격] — 추천 표·참고 표 공용(2026-11-29)
+    function msPicksPriceCellsHtml(r) {
+        const priceTd = `<td class="right">${r.current_price != null ? msFmtWon(r.current_price) : '-'}</td>`;
+        if (!msPicksShowLive) return priceTd;
+        return `<td class="right picks-live" data-stock-code="${r.stock_code ?? ''}" data-base="${r.current_price ?? ''}">${msPicksLiveCellHtml(r)}</td>
+          ${priceTd}`;
+    }
+
+    // rows: 추천 + 참고 표(첫 급등·외국인 급증) 종목 — 실제 현재가를 한 번에 조회한다
+    async function loadPicksLivePrices(refresh, rows) {
         const token = ++msPicksLiveToken;
         // 2026-10-05: 종목당 1회씩 순서대로 부르던 것을 키움 ka10095(다종목 조회) 1회로 바꿨다.
-        const codes = picks.map(p => p.stock_code).filter(c => c && !msPicksLivePrice.has(c));
+        const codes = [...new Set(rows.map(p => p.stock_code).filter(c => c && (refresh || !msPicksLivePrice.has(c))))];
         if (!codes.length) return;
         let prices = {};
         try {
@@ -2202,16 +3319,41 @@
             // 실패하면 '조회 중...'이 영원히 남지 않게 아래에서 '-'로 채운다
         }
         if (token !== msPicksLiveToken) return;   // 그 사이 다른 날짜를 골랐으면 버린다
-        for (const p of picks) {
-            if (!p.stock_code) continue;
-            const cell = document.querySelector(`#table-picks td.picks-live[data-stock-code="${p.stock_code}"]`);
-            if (prices[p.stock_code]) {
-                msPicksLivePrice.set(p.stock_code, Number(prices[p.stock_code]));
-                if (cell) cell.innerHTML = msPicksLiveCellHtml(p);
-            } else if (cell) {
-                cell.textContent = '-';
-            }
+        for (const code of codes) {
+            if (prices[code]) msPicksLivePrice.set(code, Number(prices[code]));
         }
+        // 칸마다 자기 행의 당시 가격(data-base)을 들고 있다 — 세 표를 한 번에 채운다.
+        // 실패한 종목은 '조회 중...'이 영원히 남지 않게 '-'로 채운다
+        const wanted = new Set(codes);
+        document.querySelectorAll('#tab-picks td.picks-live').forEach(cell => {
+            const code = cell.dataset.stockCode;
+            if (!wanted.has(code)) return;
+            cell.innerHTML = msPicksLivePrice.has(code)
+                ? msPicksLiveCellHtml({stock_code: code, current_price: cell.dataset.base})
+                : '-';
+        });
+    }
+
+    // 점수 표시는 5점 만점 소수 1자리(2026-11-16 사용자 요청). 2026-12-02부터 서버 points 자체가 5점 만점(예전 파일은 서버가 ÷2로 환산해 내려준다).
+    // 2026-11-29: 위 추천 칸과 같은 '★ 4.5' 모양으로(헤더도 'v2 점수(5점)' → '점수')
+    function msScore5(points) {
+        return points == null ? '-' : `★ ${Number(points).toFixed(1)}`;
+    }
+
+    // 추천 칸: '적극매수 (★ 4.5)'. 상승여력 칸은 등급에서 파생돼 내용이 같아서 2026-11-16 합쳤다.
+    // score는 v1(~2026-11-13 파일)·v2 모두 0~1이라 ×5로 5점 만점이 된다(v2 score = points/5).
+    // 툴팁: v2는 서버의 label_note(강등 사유)+score_detail(충족/미충족 조건),
+    //       v1은 점수 0.70 이상인데 '매수'면 수급 조건(STRONG_FLOW_MIN)으로 한 단계 내려간 것.
+    function msLabelCellHtml(p) {
+        const label = p.label ?? '';
+        const sc = Number(p.score);
+        if (!label || !Number.isFinite(sc)) return label;
+        const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+        let text = '';
+        if (p.points != null) text = [p.label_note, p.score_detail].filter(Boolean).join('\n');
+        else if (sc >= 0.70 && label === '매수') text = '점수는 적극매수 구간이지만 외국인·기관 순매수가 거래대금의 3% 미만이라 매수로 표시';
+        const note = text ? ` title="${esc(text)}"` : '';
+        return `${label} <span class="ms-picks-score"${note}>(★ ${(sc * 5).toFixed(1)})</span>`;
     }
 
     function renderInterestPicksRows(picks) {
@@ -2225,50 +3367,61 @@
             return;
         }
 
-        tbody.innerHTML = picks.map(p => {
-            // 2026-09-08: 토스 뉴스 원문(매체) URL이 없어(title/source/created_at/id만 옴)
-            // "토스 자체 리더 페이지(tossinvest.com/news/{id})"로 보내봤는데 실제로는
-            // 404였다(직접 fetch로 확인 — 리다이렉트만 있고 실제 문서는 없음). 원문에
-            // 직접 갈 방법이 없어 최선책으로 네이버 뉴스 검색(일반 웹검색보다 실제 기사가
-            // 위에 뜰 확률이 높음)으로 보낸다 — 완벽한 원문 링크는 아니라는 한계는 남는다.
-            const newsHtml = (p.news || []).slice(0, 2).map(n => {
-                const title = n.title ?? '';
-                const url = `https://search.naver.com/search.naver?where=news&query=${encodeURIComponent(title)}`;
-                const d = n.created_at ? new Date(n.created_at) : null;
-                const dateText = d && !isNaN(d) ? d.toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-                return `<div class="ms-pick-news-item"><a href="${url}" target="_blank" rel="noopener">${title}</a> <span class="ms-pick-news-source">${n.source ?? ''} · ${dateText}</span></div>`;
-            }).join('') || '-';
-            const labelClass = (p.label === '적극매수' || p.label === '매수') ? 'ms-positive' : '';
-            return `
-        <tr>
-          <td>${msStockNameCellHtml(p.stock_name, p.stock_code, p.logo_url, p.audit_info)}</td>
-          <td>
-            <div class="fav-toggle">
-              <button class="fav-btn" data-stock-code="${p.stock_code ?? ''}" data-favorited="false" data-shape="star"
-                      aria-pressed="false" aria-label="즐겨찾기 추가"></button>
-              <button class="reserve-btn" data-stock-code="${p.stock_code ?? ''}" data-reserved="false"
-                      aria-pressed="false" aria-label="자동매수 대상 추가"></button>
-            </div>
-          </td>
-          <td class="${labelClass}">${p.label ?? ''}</td>
-          <td>${p.upside_tier ?? ''}</td>
-          ${msPicksShowLive
-            ? `<td class="right">${p.current_price != null ? msFmtWon(p.current_price) : '-'}</td>
-          <td class="right picks-live" data-stock-code="${p.stock_code ?? ''}">${msPicksLiveCellHtml(p)}</td>`
-            : `<td class="right">${p.current_price != null ? msFmtWon(p.current_price) : '-'}</td>`}
-          <td class="right ${msPnlClass(p.today_price_change_pct)}">${msFmtPct((p.today_price_change_pct || 0) / 100)}</td>
-          <td class="right">${msFmtPct((p.trading_value_change_pct || 0) / 100, 0)}</td>
-          <td class="right ${msPnlClass(p.foreign_net)}">${p.foreign_net != null ? msFmtEok(p.foreign_net) : '-'}</td>
-          <td class="right ${msPnlClass(p.institution_net)}">${p.institution_net != null ? msFmtEok(p.institution_net) : (p.institution_pending ? '<span title="장중 기관 수급은 일부 종목만 잠정 집계됩니다(16시 이후 확정)">집계 전</span>' : '-')}</td>
-          <td>${newsHtml}</td>
-        </tr>`;
-        }).join('');
+        tbody.innerHTML = picks.map(p => msPickRowHtml(p, true)).join('');
         // 즐겨찾기/자동매수 버튼 바인딩 + 현재 상태 반영(다른 탭의 카드와 동일한 방식, stock_card.js)
         initFavoriteButtons();
         initReserveButtons();
         applyStockFlagState();
         syncStockFlagsFromServer();
         renderInterestPicksSortIndicators();
+    }
+
+    // 추천 표 한 행. withManage=false면 '관리'(즐겨찾기/자동매수) 칸을 뺀다 — '정규장 마감 후 참고' 표가 같은 칸을 쓴다(2026-11-29).
+    function msPickRowHtml(p, withManage) {
+            // 2026-09-08: 토스 뉴스 원문(매체) URL이 없어(title/source/created_at/id만 옴)
+            // "토스 자체 리더 페이지(tossinvest.com/news/{id})"로 보내봤는데 실제로는
+            // 404였다(직접 fetch로 확인 — 리다이렉트만 있고 실제 문서는 없음). 원문에
+            // 직접 갈 방법이 없어 최선책으로 네이버 뉴스 검색(일반 웹검색보다 실제 기사가
+            // 위에 뜰 확률이 높음)으로 보낸다 — 완벽한 원문 링크는 아니라는 한계는 남는다.
+            // 2026-11-18: 최신 기사가 위로(시간 내림차순). 시각이 없거나 깨진 기사는 맨 뒤
+            const newsTs = n => { const t = n && n.created_at ? new Date(n.created_at).getTime() : NaN; return isNaN(t) ? -Infinity : t; };
+            const newsHtml = [...(p.news || [])].sort((a, b) => newsTs(b) - newsTs(a)).slice(0, 2).map(n => {
+                // 뉴스 제목/매체/링크는 외부(Google News RSS) 값이라 innerHTML에 넣기 전에 이스케이프한다.
+                const escHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+                const title = n.title ?? '';
+                // 2026-10-30: 뉴스 출처를 Google News RSS로 바꾸면서 n.url(원문으로 리다이렉트되는 링크)이 생겼다.
+                // 없으면 예전처럼 네이버 뉴스 검색으로 보낸다.
+                const url = n.url || `https://search.naver.com/search.naver?where=news&query=${encodeURIComponent(title)}`;
+                const d = n.created_at ? new Date(n.created_at) : null;
+                // 2026-11-18: "제목 매체 · 11. 13. 오후 17:30" → "[11/13 17:30] 제목 (매체)" (toLocaleString 은 오후+24시가 섞여 나왔다)
+                const p2 = v => String(v).padStart(2, '0');
+                const dateText = d && !isNaN(d) ? `[${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}]` : '';
+                const srcText = n.source ? `(${escHtml(n.source)})` : '';
+                return `<div class="ms-pick-news-item">${dateText ? `<span class="ms-pick-news-source">${dateText}</span> ` : ''}<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">${escHtml(title)}</a> <span class="ms-pick-news-source">${srcText}</span></div>`;
+            }).join('') || '-';
+            const labelClass = (p.label === '적극매수' || p.label === '매수') ? 'ms-positive' : '';
+            return `
+        <tr>
+          <td>${msNameWithGraphBtn(msStockNameCellHtml(p.stock_name, p.stock_code, p.logo_url, p.audit_info, undefined, msForeignBadgeHtml(p.stock_code) + msAiBadgeHtml(p.stock_code)), p)}</td>
+          ${withManage ? `<td>
+            <div class="fav-toggle">
+              <button class="fav-btn" data-stock-code="${p.stock_code ?? ''}" data-favorited="false" data-shape="star"
+                      aria-pressed="false" aria-label="즐겨찾기 추가"></button>
+              <button class="reserve-btn" data-stock-code="${p.stock_code ?? ''}" data-reserved="false"
+                      aria-pressed="false" aria-label="자동매수 대상 추가"></button>
+            </div>
+          </td>` : ''}
+          <td class="${labelClass}">${msLabelCellHtml(p)}</td>
+          ${msPicksPriceCellsHtml(p)}
+          ${msChgTodayCellHtml(p)}
+          ${msChgRun3CellHtml(p)}
+          <td class="right">${msFmtAmount1(p.current_trading_value)}</td>
+          <td class="right">${msFmtPct((p.trading_value_change_pct || 0) / 100, 0)}</td>
+          <td class="right ${msPnlClass(p.foreign_net)}">${p.foreign_net != null ? msFmtEok(p.foreign_net) : '-'}</td>
+          <td class="right ${msPnlClass(p.institution_net)}">${p.institution_net != null ? msFmtEok(p.institution_net) : (p.institution_pending ? '<span title="장중 기관 수급은 일부 종목만 잠정 집계됩니다(16시 이후 확정)">집계 전</span>' : '-')}</td>
+          <td class="right">${msForeignHoldHtml(p)}</td>
+          <td>${newsHtml}</td>
+        </tr>`;
     }
 
     // 추천종목 표를 화면에 보이는 그대로(정렬·가격/현재가 컬럼 포함) 엑셀로 내려받는다.
@@ -2357,7 +3510,9 @@
         }
     });
 
-    document.getElementById('table-picks')?.addEventListener('click', (e) => {
+    // 종목명 클릭 → 네이버 증권. 2026-11-16: 추천 표만 걸려 있어 아래 참고 목록(외국인 급증/첫 급등)에서는
+    // 안 열렸다 — 탭 전체(#tab-picks)에 위임한다.
+    document.getElementById('tab-picks')?.addEventListener('click', (e) => {
         const nameCell = e.target.closest('.ms-stock-name');
         if (!nameCell) return;
         const stkCd = nameCell.dataset.stkCd;
@@ -2679,7 +3834,7 @@
             if (seq !== msLoadSeq) return;   // 그 사이 더 최신 조회가 시작됨 — 이 응답은 버린다
 
             renderMsEnvNote();   // 시간대가 바뀌었을 수 있으므로(애프터마켓 진입/이탈) 매 갱신마다 다시 판정
-            renderMyStocksSummary(holdingsData.summary || {});
+            renderMyStocksSummary(holdingsData.summary || {}, holdingsData.holdings || []);
             renderMyStocksHoldings(holdingsData.holdings || []);
             renderMyStocksPieChart(holdingsData.holdings || []);
             renderMyStocksPnl(historyData.pnl_summary || {});
@@ -3069,6 +4224,7 @@
         const url5 = 'https://chickchick.kr/stocks/interest/data/reserved';
         const url6 = 'https://chickchick.kr/stocks/interest/data/predict';
         const payload = { date: yyyymmdd, endDate: yyyymmdd2 };
+        if (target === 'tab-scheduler') return;   // 스케줄러 탭은 loadSchedulerTab()이 따로 그린다
 
         try {
             renderLoadingOverlay();
@@ -3101,7 +4257,7 @@
 
             if (target === 'tab-summary') {
                 endDateInputEl.style.display = 'block';
-                payload.target = interestVersionFilterEl.value || 'interest';
+                payload.target = 'interest';   // V2 선택은 2026-11-29 제거
                 const res2 = await fetch(url2, {
                     method: 'POST',
                     headers: { 'Content-Type':'application/json', 'Accept':'application/json' },
@@ -3232,113 +4388,73 @@
             const stocks = Array.from(s);
             // console.log('stocks', stocks);
 
-            stocks.forEach(stock_name=>{
-                // console.log(stock_name);
-                const data = {
-                    stock_name: stock_name,
+            // 2026-10-30: 비공식 /stocks/info(종목당 1회)를 공식 Open API 일괄 조회(/stocks/quotes)로 교체.
+            if (stocks.length === 0) return;
+            axios.post("/stocks/quotes", {codes: stocks.filter(Boolean)}, {
+                headers: {"Content-Type": "application/json"},
+                timeout: 8000
+            }).then(res => {
+                const quotes = res.data || {};
+                for (const i of stock_names) {
+                    const code = (i.textContent.match(/\(([^)]*)\)/) || [null, null])[1];
+                    const q = quotes[code];
+                    if (!q) continue;
+                    const tr = i.closest('tr');
+                    const yesterday_close_el = tr.querySelector('.yst_close');
+                    const current_price_el = tr.querySelector('.cur_close');
+                    const price_change_pct_el = tr.querySelector('.prc_change');
+                    updateTdWithBlink(current_price_el, fmt2(q.price) + '원');
+                    const calc_change_pct = (current_price_el.textContent.replace(/[^0-9.]/g, '') - yesterday_close_el.textContent.replace(/[^0-9.]/g, ''))
+                        / yesterday_close_el.textContent.replace(/[^0-9.]/g, '') * 100;
+                    updateTdWithBlink(price_change_pct_el, fmt2(calc_change_pct) + '%');
                 }
-                axios.post("/stocks/info", data, {
-                    headers: {"Content-Type": "application/json"},
-                    timeout: 3000 // 3초 초과시 자동 reject
-                }).then(res => {
-                    const stock_data = res.data.result[0]?.data.items[0];
-                    const stock_name = stock_data?.productName;
-                    const product_code = stock_data?.productCode;
-                    p.add(product_code);
-                    const logo_image_url = stock_data?.logoImageUrl;
-                    const realtime_price = stock_data?.close.krw;
-
-                    for (const i of stock_names) {
-                        if (i.textContent.split('(')[0] === stock_name) {
-                            const tr = i.closest('tr');
-                            i.previousElementSibling.value = product_code;
-                            const yesterday_close_el = tr.querySelector('.yst_close');
-                            const current_price_el = tr.querySelector('.cur_close');
-                            const price_change_pct_el = tr.querySelector('.prc_change');
-                            updateTdWithBlink(current_price_el, fmt2(realtime_price) + '원');
-                            const calc_change_pct = (current_price_el.textContent.replace(/[^0-9.]/g, '') - yesterday_close_el.textContent.replace(/[^0-9.]/g, ''))
-                                / yesterday_close_el.textContent.replace(/[^0-9.]/g, '') * 100;
-                            updateTdWithBlink(price_change_pct_el, fmt2(calc_change_pct) + '%');
-                        }
-                    }
-                }).catch(error => {
-                    throw error; // 기타 에러는 그대로 던짐
-                });
-            })
+            }).catch(error => {
+                console.error('quotes 조회 실패', error);
+            });
         }, 3000)
 
         // 거래대금 변동률
         timer2 = setInterval(()=>{
-            const productCodes = Array.from(p);
-            productCodes.forEach(productCode => {
-                console.log('p', productCode)
-                if (productCode) {
-                    const data = {
-                        product_code: productCode
-                    }
-                    axios.post("/stocks/amount", data, {
-                        headers: {"Content-Type": "application/json"},
-                        timeout: 3000 // 3초 초과시 자동 reject
-                    }).then(res => {
-                        const amount = res.data.result.candles[0].amount;
-                        const product_codes = document.querySelectorAll('.product_code');
-
-                        for (const p1 of product_codes) {
-                            if (p1.value === productCode) {
-                                const tr = p1.closest('tr');
-                                const yesterday_amount = tr.querySelector('.avg_amount').dataset.avg5dAmount;
-                                const amount_change_pct = Number(amount) / Number(yesterday_amount.replace(/[^0-9.]/g, "")) * 100
-                                const current_amount_el = tr.querySelector('.cur_amount');
-                                const amount_change_pct_el = tr.querySelector('.tv_change');
-                                updateTdWithBlink(current_amount_el, trValFmtWon(amount));
-                                updateTdWithBlink(amount_change_pct_el, fmt2(amount_change_pct) + '%');
-                            }
-                        }
-                    }).catch(error => {
-                        throw error; // 기타 에러는 그대로 던짐
-                    });
-                }
-            })
-
+            // 2026-10-30: 비공식 /stocks/amount·/stocks/info(종목당 1회씩)를 공식 Open API 일괄 조회
+            // (/stocks/quotes)로 교체. 거래대금은 상위 100위는 실제 값, 그 밖은 거래량 x 대표가격 근사.
             const activeTable = getActiveTabTarget();
+            const stock_names = document.querySelector(activeTable).querySelectorAll('.stock_name');
             const stock_names2 = document.querySelector(activeTable).querySelectorAll('.stock_name2'); // 탭 1
-            s2.clear();
-            stock_names2.forEach(i=>s2.add((i.textContent.match(/\(([^)]*)\)/) || [null, null])[1]));
-            const stocks2 = Array.from(s2);
-            // console.log('stocks2', stocks2);
+            const codeOf = el => (el.textContent.match(/\(([^)]*)\)/) || [null, null])[1];
+            const codes = Array.from(new Set([...stock_names, ...stock_names2].map(codeOf).filter(Boolean)));
+            if (codes.length === 0) return;
 
-            stocks2.forEach(stock_name=>{
-                stock_name = stock_name.split('(')[0];
-                // console.log(stock_name);
-                const data = {
-                    stock_name: stock_name,
+            axios.post("/stocks/quotes", {codes: codes}, {
+                headers: {"Content-Type": "application/json"},
+                timeout: 8000
+            }).then(async res => {
+                const quotes = res.data || {};
+
+                for (const i of stock_names) {
+                    const q = quotes[codeOf(i)];
+                    if (!q || q.amount == null) continue;
+                    const tr = i.closest('tr');
+                    const yesterday_amount = tr.querySelector('.avg_amount').dataset.avg5dAmount;
+                    const amount_change_pct = Number(q.amount) / Number(yesterday_amount.replace(/[^0-9.]/g, "")) * 100
+                    const current_amount_el = tr.querySelector('.cur_amount');
+                    const amount_change_pct_el = tr.querySelector('.tv_change');
+                    updateTdWithBlink(current_amount_el, trValFmtWon(q.amount));
+                    updateTdWithBlink(amount_change_pct_el, fmt2(amount_change_pct) + '%');
                 }
-                axios.post("/stocks/info", data, {
-                    headers: {"Content-Type": "application/json"},
-                    timeout: 3000 // 3초 초과시 자동 reject
-                }).then(async res => {
-                    const stock_data = res.data.result[0]?.data.items[0];
-                    const stock_name = stock_data?.productName;
-                    const product_code = stock_data?.productCode;
-                    // const logo_image_url = stock_data?.logoImageUrl;
-                    const realtime_price = stock_data?.close.krw;
 
-                    for (const i of stock_names2) {
-                        if (i.textContent.split('(')[0] === stock_name) {
-                            const tr = i.closest('tr');
-                            const high_close_el = tr.querySelector('.high_close');
-                            const chg_compare_peak_rate_el = tr.querySelector('.chg_compare_peak');
-                            const calc_change_pct = (realtime_price - high_close_el.textContent.replace(/[^0-9.]/g, ''))
-                                / high_close_el.textContent.replace(/[^0-9.]/g, '') * 100;
-                            await updateTdWithBlink(chg_compare_peak_rate_el, fmt2(calc_change_pct) + '%');
-                        }
-                    }
-
-
-                }).catch(error => {
-                    throw error; // 기타 에러는 그대로 던짐
-                });
-            })
+                for (const i of stock_names2) {
+                    const q = quotes[codeOf(i)];
+                    if (!q) continue;
+                    const tr = i.closest('tr');
+                    const high_close_el = tr.querySelector('.high_close');
+                    const chg_compare_peak_rate_el = tr.querySelector('.chg_compare_peak');
+                    const calc_change_pct = (q.price - high_close_el.textContent.replace(/[^0-9.]/g, ''))
+                        / high_close_el.textContent.replace(/[^0-9.]/g, '') * 100;
+                    await updateTdWithBlink(chg_compare_peak_rate_el, fmt2(calc_change_pct) + '%');
+                }
+            }).catch(error => {
+                console.error('quotes 조회 실패', error);
+            });
         }, 1000 * 10)
     }
 
@@ -3368,7 +4484,7 @@
 
     // 2026-09-14: 실전/모의 계좌 보유중 배지용. 다른 목록(즐겨찾기/자동매수/확인함)과 같은
     // 60초 동기화 주기(flagSyncTimer)에 얹혀 간다 — 계좌 조회(kt00018)라 너무 자주 부르지
-    // 않는다(서버도 5초 캐시로 한 번 더 막아준다. kiwoom_api.get_owned_codes 참고).
+    // 않는다(서버도 90초 캐시로 한 번 더 막아준다. kiwoom_api.get_owned_codes 참고).
     function getOwnedCodes() {
         return axios.get('/stocks/kiwoom/owned_codes').then(res => {
             ownedRealCodes.length = 0;
@@ -3433,17 +4549,33 @@
         }
     });
 
-    // 추천종목 탭: 추천상태 '매수' 이상('매수'·'적극매수')인 종목 전부를 자동매수 대상으로
-    // 일괄 체크. 이미 예약된 종목은 건드리지 않는다(/stocks/reserved가 토글이라, 이미 true인
+    // 추천종목 탭: 추천상태 '적극매수'인 종목 전부를 자동매수 대상으로 일괄 체크.
+    // 이미 예약된 종목은 건드리지 않는다(/stocks/reserved가 토글이라, 이미 true인
     // 걸 다시 부르면 꺼져버림 — 2026-09-22 추가).
+    // 2026-11-14: 대상을 '매수' 이상 → '적극매수'만으로 좁혔다. 9/8~11/13 15:20 추천 526건
+    // 사후 측정에서 D+5가 적극매수 -1.48% / 매수 -2.84% / 관심 -3.98%(시장 중앙값 -1.51%)로
+    // 추천 전체에 매수 근거가 없었고, 그나마 덜 나빴던 적극매수(점수 0.70↑ + 외·기 순매수 3%↑)만
+    // 일괄 예약 대상으로 남긴다. 개별 체크 버튼은 그대로라 '매수' 종목도 손으로는 예약할 수 있다.
+    // 같은 날 v2 재설계 후 적극매수 = 10개 조건 중 4점↑(5점 만점, 조건당 0.5점; 당시엔 8점/10점 만점) & 외국인·기관 동시 순매도 아님
+    // (job/interest_stock_picks.py docstring).
+    // 외국인·기관 순매수가 둘 다 음수(매도 우위)인 종목은 제외한다. 값이 없는(null, 예: 장중
+    // 기관 집계 전) 쪽이 있으면 판단 불가 → 제외하지 않는다.
+    const isBothNetNegative = p =>
+        p.foreign_net != null && p.institution_net != null &&
+        Number(p.foreign_net) < 0 && Number(p.institution_net) < 0;
     document.getElementById('picks-reserve-buy-btn')?.addEventListener('click', async () => {
-        const targets = lastInterestPicks.filter(p =>
-            (p.label === '매수' || p.label === '적극매수') && !flagCacheHas(reservedStocks, p.stock_code));
+        const buyable = lastInterestPicks.filter(p =>
+            p.label === '적극매수' && !flagCacheHas(reservedStocks, p.stock_code));
+        const targets = buyable.filter(p => !isBothNetNegative(p));
+        const excluded = buyable.length - targets.length;
         if (!targets.length) {
-            showDebugToast("추가할 종목이 없어요 ('매수' 이상이 없거나 이미 전부 예약됨)");
+            showDebugToast(excluded
+                ? `추가할 종목이 없어요 (외국인·기관 순매수 모두 음수인 ${excluded}종목 제외)`
+                : "추가할 종목이 없어요 ('적극매수'가 없거나 이미 전부 예약됨)");
             return;
         }
-        if (!confirm(`'매수' 이상 ${targets.length}종목을 자동매수 대상으로 추가할까요?`)) return;
+        const excludedNote = excluded ? `\n(외국인·기관 순매수 모두 음수인 ${excluded}종목 제외)` : '';
+        if (!confirm(`'적극매수' ${targets.length}종목을 자동매수 대상으로 추가할까요?${excludedNote}`)) return;
 
         const btn = document.getElementById('picks-reserve-buy-btn');
         btn.disabled = true;
@@ -3507,7 +4639,489 @@
 
     // 날짜 변경 시 즉시 불러오기
     startDateInputEl.addEventListener('change', loadData);
+    startDateInputEl.addEventListener('change', updatePicksDateNav);   // 달력으로 직접 고른 날짜 기준으로 ◀ ▶ 갱신
     endDateInputEl.addEventListener('change', loadData);
+
+    // ── 스케줄러 탭 (2026-11-29) ─────────────────────────────────────────────
+    // 데이터: /stocks/scheduler/info (job/scheduler_catalog.py). 같은 함수를 여러 시각에 등록한 잡
+    // (예: v1 탐색 4개, 추천종목 3개)은 (함수, 프로세스)로 묶어 한 줄로 보여준다.
+    let schData = null;
+    let schLoading = false;
+    const schEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const schShort = ts => ts ? ts.slice(5, 16) : '';   // 'MM-DD HH:MM'
+
+    async function loadSchedulerTab(force) {
+        if (schLoading) return;
+        if (schData && !force) { renderSchedulerTab(); return; }
+        schLoading = true;
+        document.getElementById('sch-meta').textContent = '불러오는 중...';
+        try {
+            const res = await fetch('/stocks/scheduler/info', { credentials: 'same-origin' });
+            const body = await res.json();
+            // 2026-12-03 공통 응답(app/response.py)으로 이전: data.item = 카탈로그
+            // 서버 재시작 전(예전 형태: 카탈로그가 본문 그대로)에도 열리게 둘 다 받는다
+            if (!res.ok || body.success === false) throw new Error((body.error && body.error.message) || body.message || res.status);
+            schData = (body.data && body.data.item) || body;
+            if (!schFlowDay || !(schData.days || []).some(x => x.date === schFlowDay)) {
+                schFlowDay = (schData.days && schData.days[0]) ? schData.days[0].date : null;
+            }
+            renderSchedulerTab();
+        } catch (e) {
+            document.getElementById('sch-meta').innerHTML = `<span class="warn">불러오기 실패: ${schEsc(e.message || e)}</span>`;
+        } finally {
+            schLoading = false;
+        }
+    }
+
+    // ── 하루 흐름 (2026-12-03) ── 서버가 준 날짜별 실행 구간(fires: {날짜: [[시작분, 끝분], ...]})과
+    // 데이터 노드(in_nodes/out_nodes, nodes)로 타임라인 두 개(작업 / 데이터 변경)와 선택 상세(입력 → 작업 → 출력 → 결과)를 그린다.
+    let schFlowDay = null;       // 'YYYY-MM-DD'
+    let schFlowZoom = false;     // true면 06~22시만
+    let schSel = null;           // {type:'job', key} | {type:'node', id}
+    const SCH_GROUP_COLOR = { '데이터 수집': '#2563eb', '관심·추천': '#16a34a', '자동매매': '#dc2626',
+        '예측(LGBM)': '#9333ea', '종목·기준 정보': '#64748b', '미장': '#0891b2', '설명 없음': '#9ca3af' };
+    const SCH_KIND = { pkl: ['pkl', '#2563eb'], file: ['파일', '#d97706'], db: ['DB', '#16a34a'],
+        output: ['결과물', '#9333ea'], source: ['외부', '#64748b'], etc: ['기타', '#9ca3af'] };
+    const schHm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+    function schMergeRanges(list) {
+        list.sort((a, b) => a[0] - b[0]);
+        const out = [];
+        for (const [a, b] of list) {
+            const last = out[out.length - 1];
+            if (last && a - last[1] <= 1) last[1] = Math.max(last[1], b);
+            else out.push([a, b]);
+        }
+        return out;
+    }
+
+    // 같은 함수·프로세스의 여러 잡(예: 추천종목 09:20/10~19시/20:15)을 한 줄로 — 실행 구간은 합친다
+    function schFlowJobs(jobs) {
+        const map = new Map();
+        for (const j of jobs) {
+            const key = j.func + '|' + j.process;
+            let g = map.get(key);
+            if (!g) {
+                g = Object.assign({}, j, { key, whens: [], fires: {},
+                    in_nodes: [...(j.in_nodes || [])], out_nodes: [...(j.out_nodes || [])] });
+                map.set(key, g);
+            }
+            const w = j.note ? `${j.when} (${j.note})` : j.when;
+            if (!g.whens.includes(w)) g.whens.push(w);
+            for (const [day, rr] of Object.entries(j.fires || {})) {
+                g.fires[day] = (g.fires[day] || []).concat(rr.map(r => [r[0], r[1]]));
+            }
+        }
+        for (const g of map.values()) for (const day of Object.keys(g.fires)) g.fires[day] = schMergeRanges(g.fires[day]);
+        return [...map.values()];
+    }
+
+    function schFireText(rr) {
+        if (!rr || !rr.length) return '이 날 실행 없음';
+        const spans = rr.filter(r => r[1] > r[0]);
+        const first = schHm(rr[0][0]), last = schHm(rr[rr.length - 1][1]);
+        if (spans.length) return `${first}~${last} 계속 (1분 이하 간격)`;
+        if (rr.length <= 6) return rr.map(r => schHm(r[0])).join(', ');
+        return `${first}~${last} · ${rr.length}회`;
+    }
+
+    function schMarksHtml(rr, color, win) {
+        const [lo, hi] = win, span = hi - lo;
+        return (rr || []).filter(r => r[1] >= lo && r[0] < hi).map(([a, b]) => {
+            const a2 = Math.max(a, lo), b2 = Math.min(b + 1, hi);
+            const left = ((a2 - lo) / span * 100).toFixed(3);
+            const tip = a === b ? schHm(a) : `${schHm(a)}~${schHm(b)}`;
+            return b > a
+                ? `<i class="sch-mk rng" style="left:${left}%;width:${((b2 - a2) / span * 100).toFixed(3)}%;background:${color}" title="${tip}"></i>`
+                : `<i class="sch-mk" style="left:${left}%;background:${color}" title="${tip}"></i>`;
+        }).join('');
+    }
+
+    function schTrackHtml(inner, win, nowMin) {
+        const [lo, hi] = win, span = hi - lo;
+        const pct = m => ((Math.min(Math.max(m, lo), hi) - lo) / span * 100).toFixed(3);
+        const mkt = `<span class="sch-mkt" style="left:${pct(540)}%;width:${(pct(930) - pct(540)).toFixed(3)}%"></span>`;
+        const now = (nowMin != null && nowMin >= lo && nowMin < hi) ? `<span class="sch-now" style="left:${pct(nowMin)}%" title="지금 ${schHm(nowMin)}"></span>` : '';
+        return `<div class="sch-tl-track" style="--hours:${span / 60}">${mkt}${inner}${now}</div>`;
+    }
+
+    function schAxisHtml(win) {
+        const [lo, hi] = win, step = (hi - lo) > 960 ? 120 : 60;
+        let s = '';
+        for (let m = lo; m <= hi; m += step) {
+            s += `<span style="left:${((m - lo) / (hi - lo) * 100).toFixed(3)}%">${String(m / 60).padStart(2, '0')}</span>`;
+        }
+        return `<div class="sch-tl-axis"><div class="sch-tl-label"></div><div class="sch-tl-track" style="--hours:${(hi - lo) / 60}">${s}</div></div>`;
+    }
+
+    // 선택한 작업/데이터와 관련된 작업·데이터: sel / up(앞 단계·쓰는 작업·입력) / down(다음 단계·읽는 작업·출력)
+    function schRelated(jobs) {
+        if (!schSel) return null;
+        const rel = { jobs: new Map(), nodes: new Map() };
+        if (schSel.type === 'job') {
+            const g = jobs.find(x => x.key === schSel.key);
+            if (!g) return null;
+            rel.jobs.set(g.key, 'sel');
+            g.in_nodes.forEach(n => rel.nodes.set(n, 'up'));
+            g.out_nodes.forEach(n => rel.nodes.set(n, rel.nodes.has(n) ? 'sel' : 'down'));
+            for (const x of jobs) {
+                if (x.key === g.key) continue;
+                if (x.out_nodes.some(n => g.in_nodes.includes(n))) rel.jobs.set(x.key, 'up');
+                else if (x.in_nodes.some(n => g.out_nodes.includes(n))) rel.jobs.set(x.key, 'down');
+            }
+        } else {
+            rel.nodes.set(schSel.id, 'sel');
+            for (const x of jobs) {
+                if (x.out_nodes.includes(schSel.id)) rel.jobs.set(x.key, 'up');
+                else if (x.in_nodes.includes(schSel.id)) rel.jobs.set(x.key, 'down');
+            }
+        }
+        return rel;
+    }
+
+    const schKindBadge = n => {
+        const k = SCH_KIND[n.kind] || SCH_KIND.etc;
+        return `<span class="sch-kind" style="background:${k[1]}">${k[0]}</span>`;
+    };
+    const schJobLink = (g, day) => `<button type="button" class="sch-link" data-job="${schEsc(g.key)}">${schEsc(g.title)}</button>`
+        + (g.process.startsWith('모의') ? ' (모의)' : '') + ` <span>${schEsc(schFireText(g.fires[day]))}</span>`;
+    const schNodeChip = n => `<button type="button" class="sch-chip" data-node="${schEsc(n.id)}">${schKindBadge(n)}${schEsc(n.label)}</button>`;
+
+    // 결과: 직접 쓰는 데이터의 화면 + 그 데이터를 읽는 다음 작업이 만드는 데이터의 화면(한 단계 더)
+    function schResultsHtml(outIds, jobs, nodeOf, selfKey) {
+        const items = [], seen = new Set();
+        for (const id of outIds) {
+            const n = nodeOf[id];
+            if (n && n.result && !seen.has(id)) { seen.add(id); items.push(`<li><b>${schEsc(n.label)}</b> → ${schEsc(n.result)}</li>`); }
+        }
+        for (const id of outIds) {
+            if (id === 'pkl_kr') continue;   // pkl은 거의 모든 작업이 읽어 '다음 단계'가 전부가 된다 — 직접 결과만 표시
+            for (const x of jobs) {
+                if (x.key === selfKey || !x.in_nodes.includes(id)) continue;
+                for (const o of x.out_nodes) {
+                    const n = nodeOf[o];
+                    if (!n || !n.result || seen.has(o)) continue;
+                    seen.add(o);
+                    items.push(`<li>${schEsc(x.title)} 거쳐 <b>${schEsc(n.label)}</b> → ${schEsc(n.result)}</li>`);
+                }
+            }
+        }
+        return items.length ? `<ul class="sch-fd-res">${items.slice(0, 10).join('')}</ul>` : '<span class="sch-muted">화면에 직접 보이는 결과 없음</span>';
+    }
+
+    function schFlowDetailHtml(jobs, nodeOf, day) {
+        if (!schSel) return '';
+        const close = '<button type="button" class="sch-link" data-sel-clear="1">선택 해제</button>';
+        const arrow = '<div class="sch-fd-arrow">→</div>';
+        const writersOf = id => jobs.filter(x => x.out_nodes.includes(id));
+        const readersOf = id => jobs.filter(x => x.in_nodes.includes(id));
+        const listJobs = (arr, max) => arr.slice(0, max).map(x => `<div>${schJobLink(x, day)}</div>`).join('')
+            + (arr.length > max ? `<div>외 ${arr.length - max}개</div>` : '');
+        const mt = n => n.mtime ? ` · 최근 변경 ${schEsc(schShort(n.mtime))}` : '';
+        if (schSel.type === 'job') {
+            const g = jobs.find(x => x.key === schSel.key);
+            if (!g) return '';
+            const ins = g.in_nodes.map(id => nodeOf[id]).filter(Boolean);
+            const outs = g.out_nodes.map(id => nodeOf[id]).filter(Boolean);
+            const inHtml = ins.map(n => {
+                const w = writersOf(n.id).filter(x => x.key !== g.key);
+                return `<div class="sch-fd-item">${schNodeChip(n)}<div class="sub">${n.kind === 'source' ? '외부에서 받아옴' : (w.length ? '만드는 작업:' : '만드는 작업 없음(수동·외부)')}${mt(n)}</div>`
+                    + (w.length ? `<div class="sub">${listJobs(w, 3)}</div>` : '') + '</div>';
+            }).join('') || '<span class="sch-muted">없음</span>';
+            const outHtml = outs.map(n => {
+                const r = readersOf(n.id).filter(x => x.key !== g.key);
+                return `<div class="sch-fd-item">${schNodeChip(n)}<div class="sub">${r.length ? `읽는 작업 ${r.length}개` : '읽는 작업 없음'}${mt(n)}</div>`
+                    + (r.length ? `<div class="sub">${listJobs(r, 3)}</div>` : '') + '</div>';
+            }).join('') || '<span class="sch-muted">없음</span>';
+            return `<div class="sch-fd-head"><b>${schEsc(g.title)}</b> <span class="sch-proc ${g.process.startsWith('모의') ? 'mock' : ''}">${schEsc(g.process)}</span>${close}</div>`
+                + '<div class="sch-fd-grid">'
+                + `<div class="sch-fd-col"><h5>읽는 것</h5>${inHtml}</div>${arrow}`
+                + `<div class="sch-fd-col mid"><h5>작업</h5><div><b>${schEsc(g.title)}</b></div>`
+                + `<div class="sch-fd-item"><div class="sub">${g.whens.map(schEsc).join('<br>')}</div>`
+                + `<div class="sub">이 날: ${schEsc(schFireText(g.fires[day]))}</div></div>`
+                + (g.what ? `<div class="what">${schEsc(g.what)}</div>` : '')
+                + (g.pkl_cols ? `<div class="what"><b>바뀌는 pkl 칸:</b> ${schEsc(g.pkl_cols)}</div>` : '')
+                + `</div>${arrow}`
+                + `<div class="sch-fd-col"><h5>쓰는 것 (바뀌는 데이터)</h5>${outHtml}</div>${arrow}`
+                + `<div class="sch-fd-col"><h5>결과 (화면)</h5>${schResultsHtml(g.out_nodes, jobs, nodeOf, g.key)}</div>`
+                + '</div>';
+        }
+        const n = nodeOf[schSel.id];
+        if (!n) return '';
+        const w = writersOf(n.id), r = readersOf(n.id);
+        const pklCols = w.filter(x => x.pkl_cols).map(x => `<div class="sub"><b>${schEsc(x.title)}</b>: ${schEsc(x.pkl_cols)}</div>`).join('');
+        return `<div class="sch-fd-head">${schKindBadge(n)}<b>${schEsc(n.label)}</b>${close}</div>`
+            + '<div class="sch-fd-grid">'
+            + `<div class="sch-fd-col"><h5>쓰는 작업 (이 날 실행 시각)</h5>${w.length ? `<div class="sch-fd-item">${listJobs(w, 12)}</div>` : '<span class="sch-muted">없음 (외부·수동)</span>'}</div>${arrow}`
+            + `<div class="sch-fd-col mid"><h5>데이터</h5>${n.path ? `<div><code>${schEsc(n.path)}</code></div>` : ''}`
+            + `<div class="sch-fd-item"><div class="sub">${n.mtime ? '최근 실제 변경 ' + schEsc(n.mtime) : '변경 시각 확인 안 함'}</div>${pklCols}</div></div>${arrow}`
+            + `<div class="sch-fd-col"><h5>읽는 작업</h5>${r.length ? `<div class="sch-fd-item">${listJobs(r, 12)}</div>` : '<span class="sch-muted">없음</span>'}</div>${arrow}`
+            + `<div class="sch-fd-col"><h5>결과 (화면)</h5>${schResultsHtml([n.id], jobs, nodeOf, null)}</div>`
+            + '</div>';
+    }
+
+    function renderSchFlow() {
+        const d = schData;
+        if (!d) return;
+        if (!d.days) {
+            document.getElementById('sch-tl-jobs').innerHTML = '<p class="sch-muted">서버를 재시작하면 하루 흐름이 표시됩니다 (실행 시각 계산이 새 서버 코드에 있음).</p>';
+            return;
+        }
+        const q = (document.getElementById('sch-search').value || '').trim().toLowerCase();
+        const day = schFlowDay || d.days[0].date;
+        const dayInfo = d.days.find(x => x.date === day) || d.days[0];
+        const win = schFlowZoom ? [360, 1320] : [0, 1440];
+        const nowMin = dayInfo.today ? d.now_min : null;
+        const jobs = schFlowJobs(d.jobs);
+        const nodeOf = {};
+        (d.nodes || []).forEach(n => { nodeOf[n.id] = n; });
+        const rel = schRelated(jobs);
+        if (schSel && !rel) schSel = null;
+        const st = (map, k) => rel ? ` is-${map.get(k) || 'dim'}` : '';
+
+        document.getElementById('sch-days').innerHTML = d.days.map(x => {
+            const wk = /\((토|일)\)/.test(x.label);
+            return `<button type="button" class="sch-day${x.date === day ? ' on' : ''}${wk ? ' wkend' : ''}" data-day="${x.date}">${x.today ? '오늘 ' : ''}${schEsc(x.label)}</button>`;
+        }).join('');
+        document.getElementById('sch-zoom').checked = schFlowZoom;
+
+        const match = g => !q || [g.title, g.func, g.script, g.what, g.pkl_cols, ...(g.whens || []),
+            ...(g.reads || []), ...(g.writes || [])].join(' ').toLowerCase().includes(q);
+        const shown = jobs.filter(match);
+        const html = [schAxisHtml(win)];
+        const off = [];
+        const groups = (d.groups || []).concat(['설명 없음']).filter((x, i, a) => a.indexOf(x) === i);
+        for (const grp of groups) {
+            const rows = shown.filter(g => g.group === grp);
+            const on = rows.filter(g => (g.fires[day] || []).length)
+                .sort((a, b) => a.fires[day][0][0] - b.fires[day][0][0] || a.title.localeCompare(b.title, 'ko'));
+            rows.filter(g => !(g.fires[day] || []).length).forEach(g => off.push(g));
+            if (!on.length) continue;
+            const color = SCH_GROUP_COLOR[grp] || '#9ca3af';
+            html.push(`<div class="sch-tl-group"><i style="background:${color}"></i>${schEsc(grp)}</div>`);
+            for (const g of on) {
+                html.push(`<div class="sch-tl-row${st(rel ? rel.jobs : null, g.key)}" data-job="${schEsc(g.key)}" title="${schEsc(g.title + ' — ' + schFireText(g.fires[day]))}">`
+                    + `<div class="sch-tl-label"><span class="t">${schEsc(g.title)}</span><small>${g.process.startsWith('모의') ? '모의 · ' : ''}${schEsc(schFireText(g.fires[day]))}</small></div>`
+                    + schTrackHtml(schMarksHtml(g.fires[day], color, win), win, nowMin) + '</div>');
+            }
+        }
+        document.getElementById('sch-tl-jobs').innerHTML = html.join('');
+        document.getElementById('sch-tl-off').innerHTML = off.length
+            ? `${schEsc(dayInfo.label)}에 실행 안 하는 작업: ` + off.map(g => `<button type="button" data-job="${schEsc(g.key)}">${schEsc(g.title)}</button>`).join(', ')
+            : '';
+
+        // 데이터 줄: 외부 소스는 빼고, 그 데이터를 쓰는 작업들의 실행 시각을 합쳐 찍는다
+        const dhtml = [schAxisHtml(win)];
+        for (const n of (d.nodes || [])) {
+            if (n.kind === 'source') continue;
+            const writers = jobs.filter(x => x.out_nodes.includes(n.id));
+            if (q && ![n.label, n.path, n.result, ...writers.map(x => x.title)].join(' ').toLowerCase().includes(q)) continue;
+            const rr = schMergeRanges(writers.flatMap(x => (x.fires[day] || []).map(r => [r[0], r[1]])));
+            const color = (SCH_KIND[n.kind] || SCH_KIND.etc)[1];
+            const sub = [n.mtime ? '최근 ' + schShort(n.mtime) : '', n.result ? '→ ' + n.result : ''].filter(Boolean).join(' · ');
+            dhtml.push(`<div class="sch-tl-row${st(rel ? rel.nodes : null, n.id)}" data-node="${schEsc(n.id)}" title="${schEsc(n.label + (n.result ? ' → ' + n.result : ''))}">`
+                + `<div class="sch-tl-label"><span class="t">${schKindBadge(n)}${schEsc(n.label)}</span><small>${schEsc(sub || (rr.length ? '' : '이 날 변경 없음'))}</small></div>`
+                + schTrackHtml(schMarksHtml(rr, color, win), win, nowMin) + '</div>');
+        }
+        document.getElementById('sch-tl-data').innerHTML = dhtml.join('');
+
+        const det = document.getElementById('sch-flow-detail');
+        const dh = schFlowDetailHtml(jobs, nodeOf, day);
+        det.innerHTML = dh;
+        det.style.display = dh ? '' : 'none';
+    }
+
+    document.getElementById('sch-flow')?.addEventListener('click', e => {
+        const t = e.target;
+        const dayBtn = t.closest('[data-day]');
+        if (dayBtn) { schFlowDay = dayBtn.dataset.day; renderSchFlow(); return; }
+        if (t.closest('[data-sel-clear]')) { schSel = null; renderSchFlow(); return; }
+        const j = t.closest('[data-job]');
+        if (j) {
+            schSel = (schSel && schSel.type === 'job' && schSel.key === j.dataset.job) ? null : { type: 'job', key: j.dataset.job };
+            renderSchFlow();
+            if (schSel && !j.closest('.sch-tl-row')) document.getElementById('sch-flow-detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            return;
+        }
+        const n = t.closest('[data-node]');
+        if (n) {
+            schSel = (schSel && schSel.type === 'node' && schSel.id === n.dataset.node) ? null : { type: 'node', id: n.dataset.node };
+            renderSchFlow();
+            if (schSel) document.getElementById('sch-flow-detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+    });
+    document.getElementById('sch-zoom')?.addEventListener('change', e => { schFlowZoom = e.target.checked; renderSchFlow(); });
+
+    function schGroupJobs(jobs) {
+        const map = new Map();
+        // 같은 작업의 여러 시각을 '다음 실행'이 빠른 순으로 나열(09:03 → 09:20 → 10~19시 → 20:15)
+        const sorted = [...jobs].sort((a, b) => (a.next_run || '9999').localeCompare(b.next_run || '9999'));
+        for (const j of sorted) {
+            const key = j.func + '|' + j.process;
+            if (!map.has(key)) map.set(key, Object.assign({}, j, { whens: [], ids: [], nexts: [] }));
+            const g = map.get(key);
+            const w = j.note ? `${j.when} (${j.note})` : j.when;
+            if (!g.whens.includes(w)) g.whens.push(w);
+            g.ids.push(j.id);
+            if (j.next_run) g.nexts.push(j.next_run);
+        }
+        for (const g of map.values()) g.next_run = g.nexts.sort()[0] || null;
+        return [...map.values()].sort((x, y) => x.title.localeCompare(y.title, 'ko') || x.process.localeCompare(y.process, 'ko'));
+    }
+
+    function schLastRunHtml(j) {
+        if (!j.logged) return '<span class="sch-muted">기록 안 됨<br><small>(프로세스 안 함수)</small></span>';
+        const r = j.last_run;
+        if (!r) return '<span class="sch-muted">최근 8일 기록 없음</span>';
+        if (r.started && (!r.finished || r.started > r.finished)) {
+            return `<span class="sch-running">실행 중</span><br><small>${schShort(r.started)} 시작</small>`;
+        }
+        const span = r.started ? `${schShort(r.started)} ~ ${(r.finished || '').slice(11, 16)}` : schShort(r.finished);
+        return r.ok ? `<span class="sch-ok">성공</span><br><small>${span}</small>`
+                    : `<span class="sch-fail">실패 (코드 ${schEsc(r.returncode)})</span><br><small>${span}</small>`;
+    }
+
+    function schList(items) {
+        if (!items || !items.length) return '<span class="sch-muted">없음</span>';
+        return '<ul>' + items.map(x => `<li><code>${schEsc(x)}</code></li>`).join('') + '</ul>';
+    }
+
+    function renderSchedulerTab() {
+        const d = schData;
+        if (!d) return;
+        const q = (document.getElementById('sch-search').value || '').trim().toLowerCase();
+        const meta = [`기준 ${schEsc(d.generated_at)}`];
+        meta.push(d.live ? '실전 스케줄러: 가동 중 (실행 시각은 실제 등록된 값)'
+                         : '<span class="warn">실전 스케줄러를 이 프로세스에서 찾지 못함 — 모의 잡만 표시</span>');
+        meta.push('모의(run_mock.py)는 별도 프로세스라 코드에 적힌 정의로 표시');
+        meta.push('행을 누르면 상세가 열립니다');
+        if (d.catalog_not_scheduled && d.catalog_not_scheduled.length) {
+            meta.push('<span class="warn">설명은 있는데 스케줄에 없는 작업: '
+                + d.catalog_not_scheduled.map(x => schEsc(x.title)).join(', ') + '</span>');
+        }
+        document.getElementById('sch-meta').innerHTML = meta.join(' · ');
+
+        const titleOf = {};
+        d.jobs.forEach(j => { titleOf[j.func] = j.title; });
+
+        renderSchFlow();
+
+        let groups = schGroupJobs(d.jobs);
+        if (q) {
+            groups = groups.filter(g => [g.title, g.func, g.script, g.what, g.pkl_cols, ...(g.whens || []),
+                ...(g.reads || []), ...(g.writes || []), ...(g.ids || [])].join(' ').toLowerCase().includes(q));
+        }
+        const html = [];
+        d.groups.forEach((grp, gi) => {
+            const rows = groups.filter(g => g.group === grp);
+            if (!rows.length) return;
+            html.push(`<div class="sch-group-title">${schEsc(grp)} <small class="sch-muted">(${rows.length})</small></div>`);
+            html.push('<div class="table-scroller"><table class="table sch-jobs-table">'
+                + '<colgroup><col class="c-title"><col class="c-when"><col class="c-next"><col class="c-last"><col class="c-proc"></colgroup><thead><tr>'
+                + '<th>작업</th><th>언제</th><th class="sch-col-next">다음 실행</th><th>최근 실행</th><th class="sch-col-proc">프로세스</th>'
+                + '</tr></thead><tbody>');
+            rows.forEach((g, i) => {
+                const did = `sch-d-${gi}-${i}`;
+                html.push(`<tr class="sch-row" data-detail="${did}">`
+                    + `<td><div class="sch-title">${schEsc(g.title)}</div><div class="sch-func">${schEsc(g.func)}</div></td>`
+                    + `<td class="sch-when">${g.whens.map(w => `<div>${schEsc(w)}</div>`).join('')}</td>`
+                    + `<td class="sch-col-next">${g.next_run ? schEsc(schShort(g.next_run)) : '<span class="sch-muted">-</span>'}</td>`
+                    + `<td>${schLastRunHtml(g)}</td>`
+                    + `<td class="sch-col-proc"><span class="sch-proc ${g.process.startsWith('모의') ? 'mock' : ''}">${schEsc(g.process)}</span></td>`
+                    + '</tr>');
+                const detail = g.documented
+                    ? `<dl><dt>하는 일</dt><dd>${schEsc(g.what)}</dd>`
+                      + `<dt>실행</dt><dd><code>${schEsc(g.script)}</code></dd>`
+                      + `<dt>읽는 것</dt><dd>${schList(g.reads)}</dd>`
+                      + `<dt>쓰는 것</dt><dd>${schList(g.writes)}</dd>`
+                      + (g.pkl_cols ? `<dt>pkl 칸</dt><dd>${schEsc(g.pkl_cols)}</dd>` : '')
+                      + `<dt>잡 ID</dt><dd><code>${schEsc(g.ids.join(', '))}</code></dd></dl>`
+                    : `<span class="sch-fail">job/scheduler_catalog.py에 설명이 없는 작업입니다.</span> 잡 ID: <code>${schEsc(g.ids.join(', '))}</code>`;
+                html.push(`<tr class="sch-detail" id="${did}" style="display:none"><td colspan="5">${detail}</td></tr>`);
+            });
+            html.push('</tbody></table></div>');
+        });
+        document.getElementById('sch-jobs').innerHTML = html.join('') || '<p class="sch-muted">찾는 작업이 없습니다.</p>';
+
+        // pkl 구조
+        const p = d.pkl || {};
+        document.getElementById('sch-pkl-dir').textContent =
+            `${p.dir || ''}${p.file_count != null ? ` · ${p.file_count.toLocaleString()}개` : ''}`
+            + `${p.file_count_us != null ? ` (미장 ${p.file_count_us.toLocaleString()}개)` : ''}`;
+        document.getElementById('sch-pkl-notes').innerHTML = (p.notes || []).map(n => `<li>${schEsc(n)}</li>`).join('');
+        document.querySelector('#sch-pkl-cols tbody').innerHTML = (p.columns || []).map(c =>
+            `<tr><td><b>${schEsc(c.col)}</b></td><td><code>${schEsc(c.dtype)}</code></td><td>${schEsc(c.desc)}</td><td>${schEsc(c.by)}</td></tr>`).join('');
+        const s = p.sample;
+        const sTitle = document.getElementById('sch-sample-title');
+        const sTable = document.getElementById('sch-pkl-sample');
+        if (s) {
+            sTitle.textContent = `표본: ${s.code}.pkl 마지막 3행 (전체 ${s.rows.toLocaleString()}행, ${s.first} ~ ${s.last}, 파일 수정 ${s.mtime})`;
+            sTable.querySelector('thead').innerHTML = '<tr><th>날짜</th>' + s.columns.map(c => `<th class="num">${schEsc(c)}</th>`).join('') + '</tr>';
+            sTable.querySelector('tbody').innerHTML = s.tail.map(r => '<tr><td>' + schEsc(r.date) + '</td>'
+                + r.values.map(v => `<td class="num">${v == null ? '<span class="sch-muted">-</span>' : schEsc(Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 }))}</td>`).join('')
+                + '</tr>').join('');
+        } else {
+            sTitle.textContent = '표본: 읽기 실패 ' + (p.sample_error || '');
+            sTable.querySelector('thead').innerHTML = '';
+            sTable.querySelector('tbody').innerHTML = '';
+        }
+
+        // 추천종목 유니버스
+        const u = d.universe || {};
+        document.getElementById('sch-uni-src').textContent = u.generated_at
+            ? `스냅샷 ${u.generated_at} 기준` : (u.error || '');
+        document.getElementById('sch-uni-notes').innerHTML = (u.notes || []).map(n => `<li>${schEsc(n)}</li>`).join('');
+        document.querySelector('#sch-uni-steps tbody').innerHTML = (u.steps || []).map(s =>
+            `<tr><td>${schEsc(s.label)}</td><td class="num">${Number(s.n).toLocaleString()}</td><td>${schEsc(s.note || '')}</td></tr>`).join('');
+        document.getElementById('sch-uni-amt').textContent = (u.amt_bins || []).length
+            ? '오늘 행의 20일 평균 거래대금 분포: ' + u.amt_bins.map(b => `${b.label} ${Number(b.n).toLocaleString()}`).join(' · ')
+              + (u.amt_median != null ? ` (중앙값 ${u.amt_median}억)` : '')
+            : '';
+
+        // 추천종목 점수 계산
+        const sc = d.scoring || {};
+        document.getElementById('sch-score-steps').innerHTML = sc.error
+            ? `<li>${schEsc(sc.error)}</li>` : (sc.steps || []).map(n => `<li>${schEsc(n)}</li>`).join('');
+        document.querySelector('#sch-score-conds tbody').innerHTML = (sc.conditions || []).map((c, i) =>
+            `<tr><td>${i + 1}</td><td>${schEsc(c.desc)}</td><td><code>${schEsc(c.feat)}</code></td>`
+            + `<td>${schEsc(c.formula)}</td><td class="num">${c.lo}% ~ ${c.hi}%</td></tr>`).join('');
+
+        // LGBM 예측
+        const lg = d.lgbm || {};
+        document.getElementById('sch-lgbm-common').innerHTML = (lg.common || []).map(n => `<li>${schEsc(n)}</li>`).join('');
+        document.getElementById('sch-lgbm-markets').innerHTML = (lg.markets || []).map(m => {
+            const target = m.horizon != null
+                ? `${m.horizon}거래일 안에 +${m.threshold_pct}% 이상 오를 확률` : '';
+            const train = m.train_to ? `${m.train_from || '?'} ~ ${m.train_to}` : '';
+            const rows = [
+                ['실행', m.when], ['스크립트', 'AutoSales.py\\job\\' + m.script], ['대상 종목', m.universe],
+                ['예측 목표', target], ['선정 임계값(raw)', m.raw_threshold != null ? String(m.raw_threshold) : ''],
+                ['학습 데이터', train], ['검증 AUC', m.val_auc != null ? String(m.val_auc) : ''],
+                ['피처 수', m.n_features ? String(m.n_features) : ''], ['결과 파일', m.out],
+            ].filter(r => r[1]);
+            return `<h3 class="mystocks-subtitle" style="font-size:14px">${schEsc(m.title)}</h3>`
+                + (m.error ? `<p class="sch-muted">${schEsc(m.error)}</p>` : '')
+                + '<div class="table-scroller"><table class="table"><tbody>'
+                + rows.map(r => `<tr><th style="white-space:nowrap">${schEsc(r[0])}</th><td>${schEsc(r[1])}</td></tr>`).join('')
+                + '</tbody></table></div>'
+                + `<ul class="sch-notes">${(m.extra || []).map(n => `<li>${schEsc(n)}</li>`).join('')}</ul>`;
+        }).join('');
+
+        // 데이터 파일
+        const names = s => (s || '').split(',').map(x => x.trim()).filter(Boolean)
+            .map(f => schEsc(titleOf[f] || f)).join('<br>');
+        document.querySelector('#sch-data-files tbody').innerHTML = (d.data_files || []).map(f =>
+            `<tr><td><code>${schEsc(f.path)}</code></td><td>${schEsc(f.desc)}</td><td>${names(f.writer)}</td><td>${names(f.readers)}</td></tr>`).join('');
+    }
+
+    document.getElementById('sch-jobs')?.addEventListener('click', e => {
+        const tr = e.target.closest('.sch-row');
+        if (!tr) return;
+        const det = document.getElementById(tr.dataset.detail);
+        if (det) det.style.display = det.style.display === 'none' ? '' : 'none';
+    });
+    document.getElementById('sch-search')?.addEventListener('input', () => renderSchedulerTab());
+    document.getElementById('sch-reload')?.addEventListener('click', () => loadSchedulerTab(true));
 
     // 첫 진입 시 현재 날짜로 자동 로드
     // 즐겨찾기/자동매수 목록을 먼저 받아둔 뒤 카드를 그린다 — 렌더 시점에 목록이 비어 있으면

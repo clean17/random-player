@@ -135,11 +135,76 @@ button:hover {
     color: white;
     padding: 8px 14px;
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 16px; /* 2026-11-29 14→16 — 영상 화면 좌상단 상태 표시(#osd-message)와 통일 */
     animation: fadeInOut 3s ease-in-out forwards;
     max-width: 80vw;
     word-break: break-word;
     text-align: center;
+}
+/* 화면 안 확인창 — common.js showConfirmDialog() (confirm()은 전체화면을 풀어버려서) */
+.confirm-dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483002; /* 토스트보다도 위 */
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center; /* 가운데에서 살짝 위 — 아래 padding 이 더 커서 중심이 7vh 쯤 위로 올라간다 */
+    justify-content: center;
+    padding: 16px 16px calc(16px + 14vh);
+}
+.confirm-dialog {
+    background: #222;
+    color: #fff;
+    border-radius: 8px;
+    padding: 18px 20px 14px;
+    min-width: min(90vw, 360px); /* 'Delete the file ?' 처럼 짧은 문구도 너무 작아지지 않게 */
+    min-height: 120px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between; /* 높이가 남으면 버튼은 아래에 붙인다 */
+    max-width: min(90vw, 520px);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+    font-size: 16px;
+}
+.confirm-dialog-message {
+    white-space: pre-line;
+    word-break: break-all;
+    margin-bottom: 16px;
+    text-align: left; /* 페이지가 가운데 정렬을 물려줘도 브라우저 confirm()처럼 왼쪽 */
+}
+/* [확인][취소] 는 브라우저 confirm()처럼 우하단 — 페이지 CSS 가 덮어써도 유지되게 명시 */
+.confirm-dialog .confirm-dialog-buttons {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+    align-self: stretch;
+    width: 100%;
+    margin-top: auto;
+    gap: 8px;
+}
+.confirm-dialog .confirm-dialog-buttons button {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 72px;
+    margin: 0;
+    font-size: 16px;
+    padding: 6px 16px;
+    border-radius: 5px;
+    border: 1px solid #555;
+    background: #333;
+    color: #fff;
+    cursor: pointer;
+}
+.confirm-dialog-buttons button:focus-visible,
+.confirm-dialog-buttons button:focus {
+    outline: 2px solid #4da3ff;
+    outline-offset: 1px;
+}
+.confirm-dialog-buttons .confirm-ok.danger {
+    background: #b3261e;
+    border-color: #b3261e;
 }
 @keyframes fadeInOut {
     0% { opacity: 0; transform: translateY(10px); }

@@ -410,8 +410,46 @@ body.page-stocks .tab-bar {
 
 body.page-stocks .tab-bar input.date,
 body.page-stocks .tab-bar input[type="date"].date {
-    min-width: 0;
+    /* 2026-11-29: min-width 0이면 태블릿(641px~)에서 브라우저 기본 폭(Chromium 150px)에 오른쪽 패딩 40px·
+       달력 아이콘까지 빠져 '2026. 11. 27.'이 '2026. 11.'까지만 보였다. 한국어 표기가 다 들어가는 폭을 보장한다. */
+    min-width: 170px;
     box-sizing: border-box;
+}
+/* iOS Safari는 날짜 값을 가운데 정렬해서 좁은 칸에서 양끝이 잘려 보인다 */
+body.page-stocks .tab-bar input[type="date"].date::-webkit-date-and-time-value {
+    text-align: left;
+}
+
+/* 추천종목 탭 달력 옆 ◀ ▶ (데이터 있는 이전/다음 날짜, 2026-11-29) — 크기·모서리를 달력
+   (style.css body.page-stocks input.date: min-height 38px, radius 12px, 그림자 없음)과 똑같이 맞춘다 */
+body.page-stocks .tab-bar .picks-date-nav {
+    align-items: center;
+    gap: 6px;
+}
+body.page-stocks .tab-bar .picks-date-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 38px;
+    height: 38px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--app-border, #d1d5db);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--app-text, #111827);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+body.page-stocks .tab-bar .picks-date-btn:hover:not(:disabled) {
+    border-color: #9ca3af;
+    background: #fafafa;
+}
+body.page-stocks .tab-bar .picks-date-btn:disabled {
+    opacity: .35;
+    cursor: default;
 }
 
 @media (max-width: 640px) {
@@ -420,6 +458,8 @@ body.page-stocks .tab-bar input[type="date"].date {
         flex-wrap: wrap;
         gap: 8px;
     }
+    /* 모바일 달력은 height 40px(아래 input.date 규칙) — 버튼도 같이 */
+    body.page-stocks .tab-bar .picks-date-btn { width: 40px; height: 40px; }
 
     body.page-stocks .tab-bar .tab-btn {
         flex: 0 0 auto;
@@ -435,16 +475,17 @@ body.page-stocks .tab-bar input[type="date"].date {
 
     body.page-stocks .tab-bar input.date,
     body.page-stocks .tab-bar input[type="date"].date {
-        /* 기존 폭(50% - 4px)의 70%. flex-grow를 0으로 둬야 한다 — grow:1이면 남는 공간을
-           다시 채우려고 늘어나서 아래 width/max-width 축소가 무효화된다. */
-        flex: 0 0 calc((50% - 4px) * 0.7) !important;
-        width: calc((50% - 4px) * 0.7) !important;
-        max-width: calc((50% - 4px) * 0.7) !important;
+        /* 2026-11-29: 기존 (50% - 4px) * 0.7(390px 폰에서 약 125px)은 좌우 패딩·달력 아이콘을 빼면
+           '2026. 11. 27.'이 '2026. 11.'까지만 보였다(아이콘도 패딩 밖으로 밀려 잘림). 비율 대신 한국어 표기가
+           다 들어가는 고정 폭으로. flex-grow는 0 — grow:1이면 남는 공간을 채우려고 늘어난다. */
+        flex: 0 0 152px !important;
+        width: 152px !important;
+        max-width: 152px !important;
         min-width: 0 !important;
         height: 40px;
         margin: 0 !important;
         padding-left: 10px;
-        padding-right: 8px;
+        padding-right: 32px;   /* 달력 아이콘(margin-right -28px)이 들어갈 자리 */
         font-size: 13px;
     }
 }
@@ -452,9 +493,12 @@ body.page-stocks .tab-bar input[type="date"].date {
 @media (max-width: 380px) {
     body.page-stocks .tab-bar input.date,
     body.page-stocks .tab-bar input[type="date"].date {
+        flex-basis: 140px !important;
+        width: 140px !important;
+        max-width: 140px !important;
         font-size: 12px;
         padding-left: 8px;
-        padding-right: 6px;
+        padding-right: 30px;
     }
 }
 

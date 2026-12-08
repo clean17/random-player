@@ -18,6 +18,109 @@ function showDebugToast(message, duration = 3000) {
     }, duration);
 }
 
+// 화면 안 확인창 (2026-11-29) — 브라우저 confirm()은 전체화면을 강제로 풀어버려서 대신 쓴다.
+// 사용: if (await showConfirmDialog('지울까요?')) { ... }
+// 버튼 순서는 브라우저 confirm()과 같게([확인][취소]). Enter = 확인, Esc = 취소, 바깥 클릭 = 취소.
+// 열려 있는 동안 키 입력은 이 확인창만 받는다(페이지 단축키는 실행 안 됨).
+// 전체화면에서 Esc 는 브라우저가 페이지보다 먼저 가로채 전체화면을 풀어버린다. 확인창에서 Esc 로
+// 취소만 하려면 페이지가 enableFullscreenEscLock() 을 켜 둬야 한다(아래 참고).
+let _confirmDialogPending = null;
+function showConfirmDialog(message, opts = {}) {
+    if (_confirmDialogPending) return _confirmDialogPending; // 이미 떠 있으면 그 결과를 같이 기다림
+    const okText = opts.okText || '확인';
+    const cancelText = opts.cancelText || '취소';
+
+    _confirmDialogPending = new Promise(resolve => {
+        const prevFocus = document.activeElement;
+        const backdrop = document.createElement('div');
+        backdrop.className = 'confirm-dialog-backdrop';
+        const box = document.createElement('div');
+        box.className = 'confirm-dialog';
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        const msg = document.createElement('div');
+        msg.className = 'confirm-dialog-message';
+        msg.textContent = message;
+        const btns = document.createElement('div');
+        btns.className = 'confirm-dialog-buttons';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = cancelText;
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.textContent = okText;
+        okBtn.className = opts.danger ? 'confirm-ok danger' : 'confirm-ok';
+        if (opts.alertOnly) btns.append(okBtn);   // showAlertDialog — [확인] 하나만
+        else btns.append(okBtn, cancelBtn);       // 브라우저 confirm()과 같은 순서
+        box.append(msg, btns);
+        backdrop.appendChild(box);
+        document.body.appendChild(backdrop);
+
+        const KEY_EVENTS = ['keydown', 'keyup', 'keypress'];
+        function close(result) {
+            KEY_EVENTS.forEach(t => window.removeEventListener(t, onKey, true));
+            backdrop.remove();
+            _confirmDialogPending = null;
+            try { prevFocus && prevFocus.focus && prevFocus.focus(); } catch (_) {}
+            resolve(result);
+        }
+        function onKey(e) {
+            e.stopImmediatePropagation(); // 페이지 단축키(Delete·방향키·Space 등)가 뒤에서 실행되지 않게
+            if (e.type !== 'keydown') return;
+            if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) close(true); }
+            else if (e.key === 'Escape') { e.preventDefault(); close(false); }
+            else if (e.key === 'Tab' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                (document.activeElement === okBtn && !opts.alertOnly ? cancelBtn : okBtn).focus();
+            }
+            else if (e.key !== ' ') e.preventDefault(); // Space 는 포커스된 버튼 누르기로 남겨둔다
+        }
+        KEY_EVENTS.forEach(t => window.addEventListener(t, onKey, true)); // capture — document 리스너보다 먼저
+        okBtn.addEventListener('click', () => close(true));
+        cancelBtn.addEventListener('click', () => close(false));
+        backdrop.addEventListener('click', e => { if (e.target === backdrop) close(false); });
+        okBtn.focus();
+    });
+    return _confirmDialogPending;
+}
+
+// 화면 안 알림창 (2026-11-29) — 확인창과 같은 모양에 [확인] 버튼만. 브라우저 alert() 대신.
+// 사용: await showAlertDialog('업로드 완료'); — 확인·Enter·Esc·바깥 클릭 어느 쪽으로 닫아도 끝난다.
+function showAlertDialog(message, opts = {}) {
+    return showConfirmDialog(message, Object.assign({}, opts, {alertOnly: true})).then(() => undefined);
+}
+
+// 전체화면 동안 Esc 키를 페이지가 받도록 잡아둔다 (Keyboard Lock API, 2026-11-29).
+// 확인창이 뜬 다음에 잠그면 lock() 이 비동기라 늦거나 거부돼서 Esc 가 전체화면까지 풀었다 —
+// 그래서 전체화면에 들어가는 순간 미리 잠가 둔다. 잠겨 있으면 Esc 는 브라우저가 아니라 페이지 keydown 으로
+// 오므로, 이걸 켜는 페이지는 자기 Esc 처리(평소엔 exitFullscreen)를 갖고 있어야 한다.
+// Esc 를 길게 누르면 브라우저가 그래도 전체화면을 푼다(Chrome 안전장치).
+// Chrome/Edge + 보안 연결(HTTPS·localhost)에서만 된다 — 안 되면 이유를 토스트로 한 번 알려준다.
+function enableFullscreenEscLock() {
+    let warned = false;
+    function warn(text) {
+        console.warn('[esc-lock]', text);
+        if (!warned) { warned = true; showDebugToast(text, 5000); }
+    }
+    function sync() {
+        const kbd = navigator.keyboard;
+        const fs = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!fs) {
+            try { kbd && kbd.unlock && kbd.unlock(); } catch (_) {}
+            return;
+        }
+        if (!kbd || !kbd.lock) {
+            warn(window.isSecureContext ? 'Esc 잠금 미지원 브라우저 — Esc 는 전체화면도 같이 풀어요'
+                                        : 'Esc 잠금 불가(HTTPS 아님) — Esc 는 전체화면도 같이 풀어요');
+            return;
+        }
+        kbd.lock(['Escape']).catch(err => warn('Esc 잠금 실패: ' + ((err && err.message) || err)));
+    }
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    sync();
+}
+
 // 사용안함
 function showMessagePopup(text = '기본메세지', state = 'success') {
     message.textContent = text;

@@ -1,6 +1,7 @@
 import os
 import json
 import random
+import shutil
 import subprocess
 import threading
 import time, gc
@@ -15,6 +16,8 @@ from urllib.parse import quote
 
 from config.config import settings
 from .image import safe_path_join
+from .accel import send_file_accel, send_from_directory_accel
+from utils.image_thumbs import VIDEO_THUMB_SUBDIR
 
 video = Blueprint('video', __name__)
 
@@ -311,6 +314,11 @@ def get_videos():
 
     videos = _list_video_files(video_directory, liked_param)
 
+    # 검색(2026-11-16): q 의 공백으로 나눈 단어가 모두 경로(하위 폴더 포함 상대경로)에 들어 있는 영상만. 대소문자 무시
+    terms = (request.args.get('q') or '').lower().split()
+    if terms:
+        videos = [v for v in videos if all(t in v.lower() for t in terms)]
+
     # print('############### video_list ###############')
     random.seed(time.time())
     random.shuffle(videos)
@@ -484,7 +492,7 @@ def get_video(filepath):
         abort(404)
 
     try:
-        return send_file(full_path, conditional=True)
+        return send_file_accel(full_path)   # 본문은 nginx 가 보낸다(app/accel.py) — 루트 밖 폴더는 send_file
     except FileNotFoundError:
         # os.path.exists() 확인과 send_file() 내부 open() 사이의 TOCTOU 레이스 — 경로가
         # \\wsl.localhost\...(Docker Desktop 볼륨)라 네트워크 순단이나 삭제 버튼과의 경합으로
@@ -493,12 +501,7 @@ def get_video(filepath):
         abort(404)
 
 
-# 이미지 리스트, 채팅 페이지에서 임시로 사용할 엔드포인트
-@video.route('/temp-video/<path:filename>', methods=['GET'])
-@login_required
-def get_temp_video(filename):
-    filename = filename.replace("\\", "/")
-
+def _temp_video_base_dir():
     dir_type = request.args.get('dir')
     selected_dir = request.args.get('selected_dir')
 
@@ -518,13 +521,74 @@ def get_temp_video(filename):
         base_dir = COS_DIR
     else:
         abort(400)
+    return base_dir
 
-    # send_file보다 send_from_directory사용하는게 안전
-    return send_from_directory(
-        base_dir,
-        filename,
-        conditional=True  # 영상의 필요한 구간만
-    )
+
+# 영상 포스터(첫 화면 정지 이미지) — 갤러리(image_list_masonry.html)에서 영상이 로딩되는 동안 보여준다.
+# <base_dir>/thumb/video_poster/<상대경로(확장자 뺌)>.webp 에 캐시하고(utils/image_thumbs.py video_thumb_path),
+# 원본이 더 새로우면 다시 만든다. 업로드 때 만드는 영상 썸네일(utils/ffmpeg/generate_thumbnail.py)도 같은 경로다.
+# thumb/ 은 갤러리 목록·utils/image_thumbs.py 가 건너뛰는 폴더라 목록에 섞이지 않고, 같은 폴더의 a.jpg 와 a.mp4 가
+# thumb/a.webp 하나로 충돌해 get_image 가 이미지 자리에 영상 프레임을 보내는 일도 없다(그래서 하위 폴더로 분리).
+# 경로를 /temp-video 로 시작하게 둔 건 ALLOWED_PATHS('/video/temp-video', 앞부분 일치) 를 그대로 타기 위해서다.
+_POSTER_SEEK_SEC = 1.0            # 0초 프레임은 검은 화면인 경우가 많다
+_poster_sem = threading.Semaphore(2)   # ffmpeg 동시 실행 제한 — waitress 스레드를 포스터 생성이 다 잡아먹지 않게
+_poster_locks = {}
+_poster_locks_guard = threading.Lock()
+
+
+def _make_poster(src, dst):
+    # 프레임 추출(ffmpeg JPEG) + 리사이즈·webp 변환(make_thumb)은 utils/image_thumbs.py 가 한다.
+    # 영상이 SEEK 보다 짧으면 프레임이 안 나오므로 0초로 한 번 더 시도한다.
+    from utils.image_thumbs import make_video_thumb
+    return make_video_thumb(src, dst, seeks=(_POSTER_SEEK_SEC, 0))
+
+
+@video.route('/temp-video-poster/<path:filename>', methods=['GET'])
+@login_required
+def get_temp_video_poster(filename):
+    filename = filename.replace("\\", "/")
+    base_dir = _temp_video_base_dir()
+    try:
+        src = safe_path_join(base_dir, filename)
+        dst = safe_path_join(os.path.join(base_dir, 'thumb', VIDEO_THUMB_SUBDIR),
+                             os.path.splitext(filename)[0] + '.webp')
+    except ValueError:
+        abort(400)
+    if not os.path.isfile(src):
+        abort(404)
+
+    def fresh():
+        return os.path.exists(dst) and os.path.getmtime(dst) >= os.path.getmtime(src)
+
+    if not fresh():
+        with _poster_locks_guard:
+            lock = _poster_locks.setdefault(dst, threading.Lock())
+        with lock:   # 같은 영상 포스터를 여러 요청이 동시에 만들지 않게
+            if not fresh():
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                # 자리가 안 나면 기다리지 말고 포기한다 — 대기하는 요청이 waitress 스레드(24개)를 붙잡고 있으면
+                # 그동안 이미지 요청까지 줄줄이 pending 이 된다. 포스터는 없어도 영상은 그대로 나온다.
+                if not _poster_sem.acquire(timeout=3):
+                    abort(503)
+                try:
+                    ok = _make_poster(src, dst)
+                finally:
+                    _poster_sem.release()
+                if not ok:
+                    abort(404)
+
+    return send_file_accel(dst, max_age=3600, mimetype='image/webp')
+
+
+# 이미지 리스트, 채팅 페이지에서 임시로 사용할 엔드포인트
+@video.route('/temp-video/<path:filename>', methods=['GET'])
+@login_required
+def get_temp_video(filename):
+    filename = filename.replace("\\", "/")
+    base_dir = _temp_video_base_dir()
+
+    # send_file보다 send_from_directory사용하는게 안전 — 경로 검증은 같고, 본문(Range 구간 포함)은 nginx 가 보낸다(app/accel.py)
+    return send_from_directory_accel(base_dir, filename)
 
 
 def try_trash_with_backoff(path, attempts=5, base=0.2):
@@ -540,6 +604,63 @@ def try_trash_with_backoff(path, attempts=5, base=0.2):
             raise                           # 다른 오류면 즉시 전파
     return False
 
+def _deleted_root(video_directory):
+    """영상 디렉토리의 상위 폴더 아래 deleted/ — 이미지 갤러리 삭제(app/image.py delete_images_task)와 같은 규칙.
+    틱톡2024 는 이미지 갤러리들과 같은 igdata/_data/deleted 를 쓴다. 영상 목록은 영상 디렉토리 안만 훑으므로 섞이지 않는다."""
+    return os.path.join(os.path.dirname(os.path.realpath(video_directory)), 'deleted')
+
+
+def _move_retry(src, dst, attempts=5, base=0.2):
+    """shutil.move(다른 볼륨이면 복사 후 삭제) + 재생 중 잠김(WinError 5/32/33)이면 지수 백오프 재시도.
+    끝내 실패하면 마지막 예외를 그대로 올린다."""
+    for i in range(attempts):
+        try:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(src, dst)
+            return
+        except OSError as e:
+            locked = getattr(e, 'winerror', None) in (5, 32, 33) or isinstance(e, PermissionError)
+            if not locked or i == attempts - 1:
+                raise
+            gc.collect()
+            time.sleep(base * (2 ** i))
+
+
+def _video_cache_paths(video_directory, rel):
+    """영상 rel 의 포스터(thumb/video_poster/<rel>.webp)와, 폴더를 나누기 전 방식의 썸네일(thumb/<rel>.webp).
+    옛 썸네일 자리는 같은 이름 이미지(a.jpg)의 것일 수 있으니 그런 이미지가 없을 때만 영상 것으로 본다."""
+    from utils.image_thumbs import video_thumb_path, thumb_path, IMG_EXT
+    out = [os.path.normpath(video_thumb_path(video_directory, rel))]
+    stem = os.path.join(video_directory, os.path.splitext(rel)[0])
+    if not any(os.path.exists(stem + e) for e in IMG_EXT):
+        out.append(os.path.normpath(thumb_path(video_directory, rel)))
+    return out
+
+
+def move_video_to_deleted(video_directory, rel):
+    """영상과 그 포스터·썸네일을 deleted/ 로 옮긴다(2026-11-28, 전엔 영상만 휴지통 — UNC 경로에선 휴지통이 동작하지 않는다).
+    deleted/<파일명> (하위 폴더 구조 없이, 이름이 겹치면 ' (2)' 번호), 포스터는 deleted/thumb/video_poster/<옮긴 이름>.webp,
+    옛 썸네일은 deleted/thumb/<옮긴 이름>.webp — deleted 를 기준 폴더로 본 갤러리 규칙과 같은 자리라 짝이 유지된다.
+    영상이 이미 없으면 남은 포스터·썸네일만 옮긴다. 영상 이동이 실패하면 예외(포스터는 건드리지 않는다)."""
+    from utils.image_thumbs import video_thumb_path, thumb_path
+    root = _deleted_root(video_directory)
+    src = os.path.normpath(os.path.join(video_directory, rel))
+    name = os.path.basename(rel)
+    if os.path.exists(src):
+        dst = _unique_path(os.path.join(root, name))
+        _move_retry(src, dst)
+        name = os.path.basename(dst)
+    caches = _video_cache_paths(video_directory, rel)
+    targets = [video_thumb_path(root, name), thumb_path(root, name)]
+    for p, t in zip(caches, targets):
+        if os.path.exists(p):
+            try:
+                _move_retry(p, _unique_path(os.path.normpath(t)))
+            except OSError as e:
+                print(f"[WARN] video cache move failed: {p} -> {e}")
+    return name
+
+
 @video.route('/delete/<path:filename>', methods=['POST'])
 @login_required
 def delete_video(filename):
@@ -554,14 +675,12 @@ def delete_video(filename):
         return '', 404
 
     if os.path.exists(file_path):
-        normalized_path = os.path.normpath(file_path)
+        rel = os.path.relpath(file_path, os.path.realpath(video_directory))
         try:
-            # send2trash(normalized_path) # 휴지통
-            try_trash_with_backoff(normalized_path)
+            move_video_to_deleted(video_directory, rel)
         except OSError as e:
-            print(f"Error: {e}") # 0x80270027은 “그 파일/폴더 지금 누가 쓰는 중이라 휴지통 이동 못 함” 이라는 뜻
-        except TrashPermissionError as e:
-            print(f"Permission Error: {e}")
+            print(f"[ERROR] video delete(move) failed: {file_path} -> {e}")
+            return '', 500   # 화면이 '삭제 실패'로 알리고 카운트를 되돌린다 — 예전엔 실패해도 204 라 지워진 줄 알았다
 
         # 지워진 영상의 예약/원위치 기록도 같이 정리 (안 하면 없는 파일을 계속 옮기려 든다)
         key = str(directory)

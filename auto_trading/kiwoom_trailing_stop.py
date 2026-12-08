@@ -103,7 +103,7 @@ from dotenv import load_dotenv, find_dotenv
 from auto_trading.kiwoom_api import get_holdings_and_summary, sell_market, sell_limit, buy_market, get_current_price, get_current_price_and_name, \
     dump_holdings_raw, get_account_credentials, get_account_summary, get_filled_orders, env_path, \
     cancel_order, KIWOOM_ENV, VALID_ENVS, is_krx_aftermarket_open, get_unfilled_orders, \
-    is_krx_business_day, KRX_HOLIDAYS
+    is_krx_business_day, KRX_HOLIDAYS, get_investor_trend, SchedulerTagFilter
 from typing import List
 
 dotenv_path = find_dotenv(usecwd=True) or ".env"
@@ -120,7 +120,8 @@ if not _log.handlers:
     _log.propagate = False  # 앱 root/waitress 로거로 전파 안 함 (logs/app 쪽에 중복 기록 방지)
     # 2026-09-11: 파일을 real/mock으로 나눠도(아래) "[손절관찰] ..." 한 줄만 복사해서 보면
     # 어느 계좌인지 구분이 안 된다는 지적 — 포맷 자체에 환경 태그를 박아 모든 줄에 강제로 붙인다.
-    _formatter = logging.Formatter(f'%(asctime)s [%(levelname)s][{KIWOOM_ENV.upper()}] %(message)s')
+    _formatter = logging.Formatter(f'%(asctime)s [%(src)s][{KIWOOM_ENV.upper()}] %(message)s')
+    _log.addFilter(SchedulerTagFilter())   # 2026-12-02: 스케줄러 잡의 INFO는 [JOB], 나머지는 레벨 그대로
 
     # 서버(run.py)와 CLI(-m auto_trading.kiwoom_*)가 같은 파일에 동시에 쓰므로,
     # Windows에서 다중 프로세스 로테이션이 안전한 concurrent_log_handler 사용
@@ -165,7 +166,24 @@ if not _log.handlers:
 # -5%/3%p 26Q3 -0.92% → -6%/8%p 26Q3 -2.02%). 그래서 그리드 최고점(-6%/8%p) 대신, 전체
 # 개선과 최근 분기 악화의 균형이 맞는 손절-6%/갭5%p(기하평균 +0.159%, 26Q3 -1.75%)를 택했다.
 # 손절 -7% 이상은 산술평균은 버틸만해도 변동성이 더 커져 기하평균이 오히려 꺾인다.
-STOP_LOSS_RATE = -0.06
+#
+# ── 2026-11-14: mock만 -6% → -20% (사용자 요청, v2 추천 모의 테스트) ─────────────────
+# v2 추천 2년 슬롯 시뮬(10종목, 10일 보유, 종가 매수, 비용 0.25%, 손절은 일봉 저가로 판정):
+#   상위10 전체  손절없음 월+2.7%/MDD-54% | -6% +0.4%/-52% | -10% +0.4%/-47% | -15% +1.2% | -20% +2.0%/-54%
+#   적극매수만   손절없음 월+0.7%/MDD-55% | -6% +1.0%/-53% | -10% +1.1% | -15% +2.4%/-51% | -20% +1.8%/-59%
+# -6%는 출렁임 큰 중소형주가 잘린 뒤 다시 오르는 경우가 많아 이기는 비율이 50%→33%로 떨어졌다.
+# -20%는 평소엔 거의 안 걸리고 거래정지·악재성 폭락만 막는 '사고 보험' 성격. 계좌 MDD는 어떤
+# 폭이든 -50% 안팎으로 같았다(큰 손실은 시장 전체 급락에서 온다). 차이 대부분이 오차 범위라
+# 모의 실측으로 판단할 것. real(-6%)은 근거(위 표, 구 fire 신호) 그대로 유지.
+# ⚠️ ANOMALY_RATE(-25%) 아래로 한 번에 갭하락하면 손절이 아니라 '데이터 이상'으로 정지(halt)된다.
+# 근거 스크립트: 세션 스크래치패드 exits.py / turn8.py.
+def stop_loss_rate_for(env: Optional[str] = None) -> float:
+    """env(mock/real)에 대응하는 STOP_LOSS_RATE. 대시보드(실전 프로세스)가 모의 계좌를 표시할 때도
+    이 함수로 다시 계산해야 한다(max_hold_days_for()와 같은 이유)."""
+    return -0.20 if (env or KIWOOM_ENV) == 'mock' else -0.06
+
+
+STOP_LOSS_RATE = stop_loss_rate_for()
 # 2026-08-26 사용자 요청: 손절선에 처음 닿은 순간 즉시 시장가로 팔지 않고, 이 시간(초) 동안
 # 재확인해서 그때도 여전히 손절선 이하면 판다. ⚠️ 백테스트로 검증된 값이 아니다 — 위 표의
 # -6%는 '닿으면 즉시 체결'을 가정해서 나온 수치라, 대기를 넣으면 실제 성과가 달라질 수 있다
@@ -249,6 +267,13 @@ TRAILING_ENABLED = False
 # real은 이 백테스트가 fire 신호(interest_v2 근사) 기반이라 real의 실제 상황(v8 잔존분,
 # 수동매수 위주)과는 근거가 다르다고 보고 그대로 15 유지 — 새 근거 없이 real을 바꾸지 않는다.
 # 되돌리려면 이 분기를 지우고 15로 고정.
+#
+# ── 2026-11-14: mock 5 → 10 (v2 추천 테스트용, 사용자 요청) ─────────────────
+# 모의 fire 매수 대상이 v1 fire 쿼리에서 v2 추천(상위 10)으로 바뀌었다(kiwoom_fire_strategy_mock.py).
+# v2 추천의 2년 슬롯 시뮬레이션(10종목, 종가 매수, 비용 0.25%)에서 보유기간별 월평균:
+#   5일 약 0% / 10일 +2.7%(시장 급락 쉼 적용 시 +2.9~3.5%) / 20일 +1.5%(쉼 -5% 기준)
+# 위 5일 근거는 v1 신호 기준이라 v2에는 맞지 않는다. (모의 손절은 같은 날 -6% → -20%로 따로
+# 바꿨다 — 위 STOP_LOSS_RATE 주석 참고.) 근거: 세션 스크래치패드 portfolio_sim.py / sim2.py.
 def max_hold_days_for(env: Optional[str] = None) -> int:
     """env(mock/real)에 대응하는 MAX_HOLD_DAYS. env가 None이면 이 프로세스의 KIWOOM_ENV를 쓴다.
 
@@ -257,10 +282,22 @@ def max_hold_days_for(env: Optional[str] = None) -> int:
     고정돼버리므로, 표시용으로는 반드시 이 함수로 요청 env 기준 값을 다시 계산해야 한다 —
     아니면 모의 계좌를 보고 있어도 실전 프로세스 값(15)이 뜬다. 실제 청산 로직은 이 프로세스가
     스스로의 KIWOOM_ENV로만 동작하므로 아래 MAX_HOLD_DAYS 상수 그대로 써도 안전하다)."""
-    return 5 if (env or KIWOOM_ENV) == 'mock' else 15
+    return 10 if (env or KIWOOM_ENV) == 'mock' else 15
 
 
 MAX_HOLD_DAYS = max_hold_days_for()  # 이 영업일수를 넘겨 보유 중이면 잔여 전량 시장가 청산
+
+# ── 2026-11-30: 확정 수급 '외국인·기관 둘 다 순매도'면 다음 날 시가 매도 (모의 전용, 사용자 요청) ──
+# 15:21 fire로 산 종목의 그날 확정 수급(키움 ka10059, 20시 이후 확정)이 외국인·기관 모두 순매도면
+# 20:35 잡(mark_flow_exits)이 표시해 두고, 다음 거래일 정규장 첫 사이클(09:00대, 시장가)에 전량 판다.
+# 근거(키움 ka10059 2년 백필 2,778종목, 2024-04~2026-11, v2 상위 8, 세션 스크래치패드 rs/exit_next.py):
+#   해당 종목 124건(상위 8의 3%) 10일 보유 -2.11% vs 다음날 시가 매도 +0.59%, 10일 -15% 손실 16.9%(나머지 9.7%).
+#   상위 8 전체 평균 원수익 1.10% → 1.18%, 세 기간 모두 개선(P1 +0.05 / P2 +0.08 / P3 +0.29%p).
+#   15:20 잠정 수급으로는 판정 불가(잠정 둘다매도 14건 중 확정 일치 8건) — 그래서 매수는 그대로 하고 다음 날 판다.
+# 매수일 수급만 본다(전날·5일 누적 둘다매도는 효과 없음). 실전은 fire 매수가 꺼져 있고 v8은 검증 대상이 아니라 끈다.
+FLOW_EXIT_ENABLED = (KIWOOM_ENV == 'mock')
+FLOW_EXIT_FILE = env_path(os.path.join(os.path.dirname(__file__), 'kiwoom_flow_exit.json'))
+FLOW_EXIT_KEEP_DAYS = 7   # 표시 후 이 날짜 수가 지나도록 팔리지 않은(이미 다른 이유로 청산 등) 표시는 지운다
 
 # ── v8 전환용 마스터 스위치 (2026-08-19 추가) ────────────────────────────────
 # v8 청산(auto_trading/kiwoom_v8_exit.py)으로 넘어갈 때 이걸 False 로 내린다.
@@ -867,7 +904,8 @@ def reconcile_fills(dry_run: bool = False, session_date: Optional[str] = None,
             f.write('\n'.join(out) + '\n')
         os.replace(tmp, TRADES_FILE)   # 원자적 교체 — 쓰다가 죽어도 원본이 남는다
     _reverse_unfilled_buys(reversed_buys)
-    _log.info(f'[정산:{KIWOOM_ENV}:{ACNT_NO}]\n{_fmt_settle_stats(stats)}')
+    # 2026-12-01 사용자 요청: 15분마다 찍히는 정산 요약은 로그에서 뺀다(오류·부분체결 경고는 위에서 그대로 찍힌다).
+    # _log.info(f'[정산:{KIWOOM_ENV}:{ACNT_NO}]\n{_fmt_settle_stats(stats)}')
     return stats
 
 
@@ -1166,9 +1204,11 @@ def _detect_data_anomaly(pos_state: Dict, rate: float, cur_price: float) -> Opti
     return None
 
 
-def evaluate_and_trade(holding: Dict, pos_state: Optional[Dict], total_asset: float = 0.0) -> Dict:
+def evaluate_and_trade(holding: Dict, pos_state: Optional[Dict], total_asset: float = 0.0,
+                       flow_flag: Optional[Dict] = None) -> Dict:
     """holding 1건 평가 후 필요 시 매도 실행. 갱신된 pos_state 반환.
-    total_asset: 자산기준 거래비율(asset_ratio) 계산용 총자산. 0/미상이면 비율 계산 생략."""
+    total_asset: 자산기준 거래비율(asset_ratio) 계산용 총자산. 0/미상이면 비율 계산 생략.
+    flow_flag  : mark_flow_exits()가 남긴 이 종목의 '확정 수급 둘다매도' 표시(없으면 None)."""
     stk_cd = holding['stk_cd']
     stk_nm = holding.get('stk_nm') or stk_cd
     qty = holding['qty']
@@ -1237,6 +1277,32 @@ def evaluate_and_trade(holding: Dict, pos_state: Optional[Dict], total_asset: fl
         pos_state.pop('halt_reason', None)
 
     pos_state['last_price'] = cur_price
+
+    # 0-2) 확정 수급 둘다매도 다음날 매도 (모의 전용, FLOW_EXIT_ENABLED 주석 참고) — 손절 관찰(재확인 대기로
+    #      return)보다 먼저 본다. 표시한 날(매수일) 다음 거래일 정규장에서만 판다.
+    if (flow_flag and FLOW_EXIT_ENABLED and is_market_open()
+            and str(flow_flag.get('date', '')) < datetime.date.today().isoformat()):
+        sell_qty = pos_state['remaining_qty']
+        fee_share = est_fee_total * (sell_qty / full_qty) if full_qty > 0 else 0.0
+        pnl = (cur_price - avg_price) * sell_qty - fee_share
+        trade_value = cur_price * sell_qty
+        asset_ratio = (trade_value / total_asset) if total_asset > 0 else 0.0
+        res = _sell(stk_cd, sell_qty, cur_price)
+        if not order_accepted(res):
+            _log.error(f'[수급매도-주문거부] {stk_nm}({stk_cd}) rate={rate:.2%} {sell_qty}주 → {res} '
+                       f'(이력 미기록, 다음 사이클에 재시도)')
+            return pos_state
+        _log.info(f'[수급매도] {stk_nm}({stk_cd}) {flow_flag.get("date")} 확정 수급 외국인 '
+                  f'{(flow_flag.get("foreign") or 0) / 1e8:+.1f}억 · 기관 {(flow_flag.get("institution") or 0) / 1e8:+.1f}억 '
+                  f'둘 다 순매도 → 다음날 시장가 전량 청산 rate={rate:.2%} 매입가={avg_price:,.0f}원 '
+                  f'현재가={cur_price:,.0f}원 {sell_qty}주, 손익={pnl:+,.0f}원 ord_no={res.get("ord_no")}')
+        _record_trade(stk_cd, stk_nm, 'sell', 'flow_exit', sell_qty, cur_price, avg_price, pnl,
+                      asset_ratio=asset_ratio, holding_ratio=1.0, rate=rate,
+                      peak_rate=pos_state.get('peak_rate'), ord_no=res.get('ord_no'))
+        pos_state['remaining_qty'] = 0
+        pos_state['exited'] = True
+        pos_state['flow_exit_sold'] = True   # run_cycle이 표시 파일에서 지운다
+        return pos_state
 
     # 1) 손절 — 다른 조건과 무관하게 잔여 수량 전량 즉시 청산.
     #    단, 한 번이라도 +5%를 찍어 트레일링이 활성화됐던 종목은 이익을 손실로 되돌리지 않도록
@@ -1488,6 +1554,116 @@ def log_config():
         ANOMALY_RATE * 100, AFTERMARKET_SELL_SLIPPAGE * 100)
     _log.info('KRX 휴장일 캘린더: %d일 로드(API 자동갱신, kiwoom_api.refresh_krx_holidays) 오늘(%s) 거래일=%s',
               len(KRX_HOLIDAYS), datetime.date.today().isoformat(), is_krx_business_day())
+    # 2026-11-22: 모의는 기록 파일이 계좌번호별로 나뉜다 — 재시작 후 이 줄의 파일명으로 새 계좌 적용을 확인
+    _log.info('기록 파일(계좌별 분리): 거래이력=%s 자산기준점=%s 상태=%s',
+              os.path.basename(TRADES_FILE), os.path.basename(BASELINE_FILE), os.path.basename(STATE_FILE))
+    # 2026-11-30: 재시작 후 이 줄로 수급 매도 규칙이 켜졌는지 확인
+    if FLOW_EXIT_ENABLED:
+        _log.info('수급 매도: 켜짐 — 평일 20:35 그날 fire 매수 종목의 확정 수급(ka10059)이 외국인·기관 둘 다 '
+                  '순매도면 다음 거래일 09:00 첫 사이클에 시장가 전량 매도 (표시 파일=%s, 보관 %d일)',
+                  os.path.basename(FLOW_EXIT_FILE), FLOW_EXIT_KEEP_DAYS)
+    else:
+        _log.info('수급 매도: 꺼짐 (모의 전용 규칙)')
+
+
+# ── 확정 수급 둘다매도 다음날 매도 (FLOW_EXIT_ENABLED 주석 참고) ─────────────────────────
+# 표시 파일 형식: {종목코드: {'date': 'YYYY-MM-DD'(매수일=수급일), 'foreign': 원, 'institution': 원, 'stk_nm': ...}}
+# run_cycle(30초)이 상태 파일(STATE_FILE)을 계속 덮어쓰므로 20:35 잡이 같은 파일을 고치면 경합한다 — 별도 파일로 둔다.
+
+def _load_flow_exit_flags() -> Dict:
+    try:
+        with open(FLOW_EXIT_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_flow_exit_flags(flags: Dict):
+    tmp = FLOW_EXIT_FILE + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(flags, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, FLOW_EXIT_FILE)
+
+
+def _drop_flow_exit_flags(codes: List[str]):
+    flags = _load_flow_exit_flags()
+    for c in codes:
+        flags.pop(c, None)
+    try:
+        _save_flow_exit_flags(flags)
+    except OSError as e:
+        _log.error(f'수급 매도 표시 파일 저장 실패: {e}')
+
+
+def _today_fire_buys() -> Dict[str, str]:
+    """오늘 거래이력의 fire 매수 {종목코드: 종목명}. 20:10 최종 정산이 미체결 매수를 이미 지운 뒤에 부른다."""
+    today = datetime.date.today().isoformat()
+    out: Dict[str, str] = {}
+    path = _trades_file()
+    if not os.path.exists(path):
+        return out
+    with open(path, 'r', encoding='utf-8') as f:
+        for line in f:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get('side') == 'buy' and ev.get('reason') == 'fire' and str(ev.get('ts', ''))[:10] == today:
+                out[ev['stk_cd']] = ev.get('stk_nm') or ev['stk_cd']
+    return out
+
+
+def mark_flow_exits():
+    """평일 20:35 (모의 프로세스) — 오늘 fire로 산 종목의 확정 수급을 보고 외국인·기관 둘 다 순매도면 표시한다.
+    실제 매도는 다음 거래일 run_cycle → evaluate_and_trade 0-2) 단계가 한다."""
+    if not FLOW_EXIT_ENABLED or not is_krx_business_day():
+        return
+    today = datetime.date.today()
+    flags = _load_flow_exit_flags()
+    # 오래된 표시 정리(다른 이유로 이미 청산돼 매도 단계에 안 걸린 것)
+    cutoff = (today - datetime.timedelta(days=FLOW_EXIT_KEEP_DAYS)).isoformat()
+    flags = {c: v for c, v in flags.items() if str(v.get('date', '')) >= cutoff}
+
+    buys = _today_fire_buys()
+    if not buys:
+        _log.info('[수급판정] 오늘 fire 매수 없음')
+        _save_flow_exit_flags(flags)
+        return
+    try:
+        from auto_trading import kiwoom_v8_strategy as _v8
+        skip = set(_v8.v8_owned_codes()) | manual_owned_codes()
+    except Exception as e:
+        _log.error(f'[수급판정] 소유권 조회 실패 — 이번 판정 건너뜀: {e}')
+        return
+    want_dt = today.strftime('%Y%m%d')
+    marked, missing = [], []
+    for stk_cd, stk_nm in buys.items():
+        if stk_cd in skip:
+            continue
+        tr = None
+        for attempt in range(3):   # ka10059가 간헐적으로 빈 값을 준다(get_investor_trend docstring)
+            tr = get_investor_trend(stk_cd)
+            if (tr and str(tr.get('date')) == want_dt
+                    and tr.get('foreign') is not None and tr.get('institution') is not None):
+                break
+            tr = None
+            time.sleep(1.0 + attempt)
+        if tr is None:
+            missing.append(stk_cd)
+            continue
+        frg, org = tr['foreign'], tr['institution']
+        both = frg < 0 and org < 0
+        _log.info(f'[수급판정] {stk_nm}({stk_cd}) 외국인 {frg / 1e8:+.1f}억 · 기관 {org / 1e8:+.1f}억'
+                  f'{" → 둘 다 순매도, 다음날 시가 매도 예약" if both else ""}')
+        if both:
+            flags[stk_cd] = {'date': today.isoformat(), 'foreign': frg, 'institution': org, 'stk_nm': stk_nm}
+            marked.append(stk_cd)
+        else:
+            flags.pop(stk_cd, None)
+    _save_flow_exit_flags(flags)
+    _log.info(f'[수급판정] 오늘 fire 매수 {len(buys)}종목 중 다음날 매도 예약 {len(marked)}종목 {marked}'
+              + (f' | 수급 조회 실패 {missing} (예약 안 함)' if missing else ''))
 
 
 def run_cycle():
@@ -1516,12 +1692,19 @@ def run_cycle():
         return
     manual_owned = manual_owned_codes()   # 위 '수동매수 보호' 주석 참고 — 이것도 v8_owned처럼 건너뛴다
 
+    flow_flags = _load_flow_exit_flags() if FLOW_EXIT_ENABLED else {}
+    flow_sold = []
     for holding in holdings:
         stk_cd = holding['stk_cd']
         if stk_cd in v8_owned or stk_cd in manual_owned:
             continue
         held_codes.add(stk_cd)
-        state[stk_cd] = evaluate_and_trade(holding, state.get(stk_cd), total_asset)
+        state[stk_cd] = evaluate_and_trade(holding, state.get(stk_cd), total_asset,
+                                           flow_flag=flow_flags.get(stk_cd))
+        if state[stk_cd].pop('flow_exit_sold', False):
+            flow_sold.append(stk_cd)
+    if flow_sold:
+        _drop_flow_exit_flags(flow_sold)
 
     # 수동매수 보호 등록 해제 — 그 종목이 실제로 보유목록에서 사라지면(확인된 전량 청산)
     # 더 이상 보호할 포지션이 없으므로 등록을 지운다. missing_codes(아래 legacy state 정리)와

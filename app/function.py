@@ -5,6 +5,7 @@ import zipfile
 import os
 import io
 import json
+import re
 from app.image import get_images
 from app.image import LIMIT_PAGE_NUM
 from app.image import DIR_CONFIG, clean_filename
@@ -12,7 +13,7 @@ from app.repository.chats.ChatDTO import ChatDTO
 from app.repository.chats.ChatPreviewDTO import ChatPreviewDTO
 from app.repository.chats.chats import insert_chat, get_chats_count, find_chats_by_offset, chats_to_line_list, \
     find_chat_room_by_roomname, update_chat_room, insert_chat_url_preview, find_chat_url_preview, \
-    find_chat_indices_by_keyword, fetch_context_by_center, find_chat_by_id, update_chat_message
+    find_chat_indices_by_keyword, find_chats_range, fetch_context_by_center, find_chat_by_id, update_chat_message
 from app.repository.scrap_posts.ScrapPostDTO import ScrapPostDTO
 from app.repository.scrap_posts.scrap_posts import insert_scrap_post, find_scrap_post
 from app.repository.users.users import find_user_by_username, find_all_active_usernames
@@ -208,7 +209,8 @@ def get_log_filename(date=None):
     """주어진 날짜(yyMMdd)의 로그 파일 경로 반환. 날짜가 없으면 오늘 날짜 사용"""
     if date is None:
         date = datetime.now().strftime("%y%m%d")
-    month_str = datetime.now().strftime("%y%m")
+    # 월 폴더는 요청 날짜 기준(yyMMdd 앞 4자리). 예전엔 오늘 기준이라 지난달 날짜를 고르면 404 였다
+    month_str = date[:4]
     return os.path.join(LOG_DIR, f"{month_str}/app_{date}.log")
 
 @func.route("/logs/view")
@@ -227,6 +229,8 @@ def get_latest_logs():
 @login_required
 def get_logs_by_date(date):
     """특정 날짜의 로그 파일 가져오기"""
+    if not re.fullmatch(r"\d{6}", date):
+        return jsonify({"error": "날짜 형식은 yyMMdd 입니다."}), 400
     log_file = get_log_filename(date)  # 클라이언트 요청 날짜의 로그 파일 읽기
     if not os.path.exists(log_file):
         return jsonify({"error": f"{date} 로그 파일이 없습니다."}), 404
@@ -488,6 +492,22 @@ def search_chat():
     # - DB에 fulltext/like로 전체에서 매칭되는 "행 인덱스" 리스트를 반환
     hits = find_chat_indices_by_keyword(q)  # 오름차순 인덱스
     return jsonify({"count": len(hits), "hits": hits})
+
+
+# 검색 모드 윈도잉: 기준 id 의 위(older)/아래(newer)로 이어서 limit 개를 가져온다
+@func.route("/chat/load-range", methods=["POST"])
+@login_required
+def load_chat_range():
+    payload = request.get_json(force=True) or {}
+    try:
+        chat_id = int(payload.get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "id is required"}), 400
+    direction = "older" if payload.get("direction") == "older" else "newer"
+    limit = max(1, min(int(payload.get("limit", 50)), 200))
+
+    rows = find_chats_range(chat_id, direction, limit)
+    return jsonify({"logs": chats_to_line_list(rows), "count": len(rows)})
 
 
 # 중심 인덱스를 기준으로 위/아래 컨텍스트 슬라이스 가져오기

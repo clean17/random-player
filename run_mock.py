@@ -30,7 +30,7 @@ import sys                                       # noqa: E402
 import time                                      # noqa: E402
 
 from job.batch_runner import create_mock_scheduler   # noqa: E402
-from auto_trading.kiwoom_trailing_stop import max_hold_days_for   # noqa: E402
+from auto_trading.kiwoom_trailing_stop import max_hold_days_for, stop_loss_rate_for   # noqa: E402
 
 _LOCK_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           'logs', 'kiwoom_trading', '.run_mock.lock')
@@ -85,7 +85,24 @@ def main():
     print(f'   KIWOOM_ENV : {KIWOOM_ENV}')
     print(f'   API host   : {_cfg_for()["base_url"]}')
     print(f'   계좌번호    : {acnt_no}')
-    print(f'   전략        : fire (15:21 동시호가 시장가 매수 / 손절 -6% + 보유 {max_hold_days_for("mock")}영업일, 트레일링 없음)')
+    # 수치는 하드코딩하지 말고 실제 함수값을 찍는다(2026-11-15: 손절을 -20%로 바꿨는데 여기만 -6%로 남아 있었음)
+    try:   # 추천 개수는 실제 상수를 찍는다(2026-11-29 10 → 8)
+        from job.interest_stock_picks import MAX_N as _picks_n, RUN3_EXCLUDE_PCT as _run3_x
+    except Exception:
+        _picks_n, _run3_x = '?', '?'
+    print(f'   전략        : fire (15:21 동시호가 시장가 매수 — 대상: v2 추천 상위 {_picks_n}(3일간 +{_run3_x}%↑ 제외) ∪ 직접 체크)')
+    try:
+        from auto_trading import kiwoom_fire_strategy_mock as _fm
+        print(f'   매수 사이징 : 종목당 총자산 {_fm.POS_CAP_ASSET_RATIO * 100:.1f}% (총 한도 = 주문가능현금 {_fm.CASH_DEPLOY_RATIO:.0%})')
+    except Exception:
+        pass
+    print(f'   청산        : 손절 {stop_loss_rate_for("mock") * 100:.0f}% + 보유 {max_hold_days_for("mock")}영업일, 트레일링 없음')
+    try:   # 2026-11-30 수급 매도 — 실제 모듈 상수를 찍는다
+        from auto_trading import kiwoom_trailing_stop as _ts
+        _fe = '켜짐 (20:35 확정 수급 외국인·기관 둘 다 순매도 → 다음날 09:00 시장가 매도)' if _ts.FLOW_EXIT_ENABLED else '꺼짐'
+        print(f'   수급 매도    : {_fe}')
+    except Exception:
+        pass
     print('=' * 68)
 
     scheduler = create_mock_scheduler()

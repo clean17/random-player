@@ -7,23 +7,25 @@ from concurrent.futures import ThreadPoolExecutor
 from apscheduler.executors.pool import ThreadPoolExecutor, ProcessPoolExecutor
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from job.batch_process import predict_stock_graph, find_stocks, find_stocks_advanced, find_low_stocks, \
+from job.batch_process import predict_stock_graph, find_stocks, find_low_stocks, \
     update_interest_stocks, \
     renew_kiwoom_token_job, renew_kiwoom_mock_token_job, run_crawl_ai_image, update_stocks_daily, run_crawl_ig_image, \
     update_stock_data_daily, update_stock_data_us_weekly, \
     update_summary_stock_graph_daily, find_low_stocks_us, generate_fullchain_pem_daily, fetch_stock_data, \
-    fetch_held_stock_data_priority, \
-    find_low_stocks_v2, run_kiwoom_trailing_stop, log_kiwoom_account_summary, run_kiwoom_fire_buy, \
+    fetch_held_stock_data_priority, update_kr_regular_session, \
+    find_low_stocks_v2, find_low_stocks_v3, run_kiwoom_trailing_stop, log_kiwoom_account_summary, run_kiwoom_fire_buy, \
     reconcile_kiwoom_fills, reconcile_kiwoom_fills_final, \
     run_v8_screen, run_v8_buy, run_v8_exit, run_v8_eod, fetch_us_stock_data, \
-    predict_kr_stocks_lgbm, predict_us_stocks_lgbm, recalibrate_v2_filters, recalibrate_v1_filters, \
-    refresh_kr_lgbm_gallery, refresh_us_lgbm_gallery, collect_investor_flow, refresh_krx_holidays_job
+    predict_kr_stocks_lgbm, predict_us_stocks_lgbm, recalibrate_v1_filters, \
+    refresh_kr_lgbm_gallery, refresh_us_lgbm_gallery, collect_investor_flow, refresh_krx_holidays_job, \
+    clear_reserved_stocks_daily, mark_kiwoom_flow_exits, cleanup_low_volume_favorites, log_favorite_cleanup_config
 from job.buy_lotto import async_buy_lotto
 # utils패키지의 모듈을 임포트
 from job.compress_file import compress_directory_to_zip
 from job.renew_stock_close import renew_interest_stocks_close, verify_low_stock_data, update_product_code
 from job.interest_stock_picks import run_interest_stock_picks
 from utils.image_thumbs import run_image_thumbs_job
+from job.cleanup_invalid_screens import cleanup_invalid_screens
 # sched 기본 스케줄러, 블로킹
 # scheduler = sched.scheduler(time.time, time.sleep)
 
@@ -190,6 +192,9 @@ def debug_scheduler():
 def create_mock_scheduler():
     """모의투자 계좌 전용 스케줄러 (2026-08-20).
 
+    ⚠️ 2026-11-29: 여기 잡을 바꾸면 job/scheduler_catalog.py MOCK_JOBS도 같이 고칠 것 — 별도 프로세스라
+    '스케줄러' 탭이 메모리에서 읽을 수 없어 정적으로 복사해 둔다.
+
     ━━━ 왜 별도 프로세스인가 ━━━
     `kiwoom_fire_strategy_mock` / `kiwoom_trailing_stop` 은 **import 시점에** 계좌번호와 상태파일
     경로를 모듈 상수로 굳힌다(`ACNT_NO`, `STATE_FILE`, `FIRE_STATE_FILE` ...).
@@ -207,9 +212,8 @@ def create_mock_scheduler():
     유령 참조로 며칠 지속된 전례). fire 전략은 pkl 을 **읽기만** 하므로 안전하다.
     v8 잡도 넣지 않는다 — 모의는 '예전 방식(fire)' 으로 돌리는 것이 목적이다.
 
-    ⚠️ `market_breadth_cache.json` 은 계좌와 무관한 시장지표라 env 분리가 안 돼 있다.
-       두 프로세스가 같은 파일을 쓸 수 있는데, 하루 1회 쓰기이고 값이 같아 실害는 없다.
-       (BREADTH_MIN=0.0 으로 게이트가 꺼져 있어 매수 판단에도 쓰이지 않는다.)
+    (2026-11-14: fire의 시장폭(breadth) 계산은 코드에서 제거됐다 — 15:21마다 전 종목 pkl을
+     2~3분 읽던 것도 같이 없어졌다. 남은 logs/kiwoom_trading/market_breadth_cache.json은 미사용.)
     """
     global scheduler, executors
     from auto_trading.kiwoom_api import KIWOOM_ENV
@@ -275,7 +279,7 @@ def create_mock_scheduler():
         id="mock_fire_buy_aftermarket", executor="io", replace_existing=True,
     )
 
-    # fire 청산 (손절 -6% / 보유 5영업일) — 30초. v8 소유권 집합이 모의에서는 비어 있으므로
+    # fire 청산 (모의: 손절 -20% / 보유 10영업일, 2026-11-14 -6%→-20%, 5→10) — 30초. v8 소유권 집합이 모의에서는 비어 있으므로
     # 모의 보유 종목 전부를 이 잡이 담당한다.
     scheduler.add_job(
         run_kiwoom_trailing_stop,
@@ -293,6 +297,13 @@ def create_mock_scheduler():
         reconcile_kiwoom_fills_final,
         trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=10),
         id="mock_reconcile_fills", executor="io", replace_existing=True,
+    )
+    # 확정 수급 판정 (2026-11-30) — 오늘 fire 매수 종목이 외국인·기관 둘 다 순매도면 다음날 시가 매도 예약.
+    # 수급은 20:00 이후 확정되고, 20:10 최종 정산이 미체결 매수를 지운 뒤라야 하므로 20:35.
+    scheduler.add_job(
+        mark_kiwoom_flow_exits,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=35),
+        id="mock_flow_exit_mark", executor="io", replace_existing=True,
     )
     # 체결 정산 — 장중 15분 간격 (2026-09-03 추가, real 쪽 09-27 잡과 동일 근거).
     # fire 매수가 동시호가 시장가로 들어가면 실제로는 15:30 확정 종가로 체결되지만,
@@ -313,8 +324,14 @@ def create_mock_scheduler():
     return scheduler
 
 
+# 실전 계좌 조회 잡(kt00018) 시작 위상 오프셋(초) — create_scheduler()의 v8_buy 등록부 주석 참고
+V8_EXIT_OFFSET_SEC, TRAILING_OFFSET_SEC, V8_BUY_OFFSET_SEC = 0, 10, 20
+
+
 def create_scheduler():
     global scheduler, executors
+    # 2026-11-29: 주식 관련 잡을 추가·삭제하거나 하는 일·읽고 쓰는 파일이 바뀌면 job/scheduler_catalog.py JOB_INFO도 고칠 것
+    # (/stocks/interest/view '스케줄러' 탭). 실행 시각은 이 스케줄러에서 직접 읽으므로 시각만 바꿀 땐 안 고쳐도 된다.
     # 2026-08-28: run_mock.py는 계좌/전략 배너 + 잡 목록을 찍는데 실계좌 쪽엔 없어서 뭐가 뜬
     # 프로세스인지 콘솔만 보고 확인할 방법이 없었다 — 같은 형식으로 맞춘다.
     # 2026-09-15: 이 배너의 '전략' 줄이 한동안 하드코딩된 문구(트레일링 -5%/익절 +20%/보유
@@ -341,6 +358,8 @@ def create_scheduler():
     kiwoom_v8_strategy.log_config()
     kiwoom_v8_exit.log_config()
     kiwoom_trailing_stop.log_config()   # v8 미소유 잔존 종목의 청산 상수(실계좌에도 여전히 쓰인다)
+    from job import interest_stock_picks
+    interest_stock_picks.log_config()   # 추천종목 v2 상수(2026-11-14) — 매매와 무관, 재시작 반영 확인용
 
     # I/O는 스레드, CPU는 프로세스
     # "trading" 전용 풀(2026-09-07): v8 매수/청산·레거시 트레일링청산은 실계좌 자금이 걸린
@@ -430,6 +449,15 @@ def create_scheduler():
         replace_existing=True,
     )
 
+    # 1-6) 매일 05:30 IG 스크랩 진단 스크린샷(logs/i/<YYMM>/invalid) 중 생성 후 30일 지난 것 삭제 (2026-10-16)
+    scheduler.add_job(
+        cleanup_invalid_screens,
+        trigger=CronTrigger(hour=5, minute=30),
+        id="cleanup_invalid_screens_daily",
+        executor="io",
+        replace_existing=True,
+    )
+
     ####################################################################
 
     # 2) 매일 07:00 키움 토큰 갱신 (실전)
@@ -460,7 +488,8 @@ def create_scheduler():
     #      실전 전환 전 반드시 KIWOOM_ENV=mock으로 먼저 검증할 것 (auto_trading/kiwoom_trailing_stop.py 상단 주석 참고)
     scheduler.add_job(
         run_kiwoom_trailing_stop,
-        trigger=IntervalTrigger(seconds=30),
+        trigger=IntervalTrigger(seconds=30, start_date=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
+                                + datetime.timedelta(seconds=30 + TRAILING_OFFSET_SEC)),   # 위상 분산: 아래 v8_buy 주석
         id="kiwoom_trailing_stop_30s",
         executor="trading",
         replace_existing=True,
@@ -547,14 +576,21 @@ def create_scheduler():
         trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=55),
         id="v8_screen", executor="trading", replace_existing=True,
     )
+    # 2026-11-20: 시작 위상 분산. 세 잡(v8_exit 30초 / 실전 트레일링 30초 / v8_buy 60초)이 모두 같은
+    # 초에 시작해 kt00018(계좌평가잔고)을 동시에 불러 매번 429 재시도가 났다. IntervalTrigger는
+    # start_date 기본값이 '지금+주기'라 위상이 서버 시작 시각에 고정되므로, 명시적으로 오프셋을 준다.
+    # 주기·로직은 그대로고 시작 시각만 어긋난다(청산 v8_exit 0초 / 트레일링 +10초 / 매수 +20초).
+    _now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
+    print(f"[스케줄] 실전 계좌 조회 잡 위상 분산: v8_exit 30초(+{V8_EXIT_OFFSET_SEC}초) / "
+          f"트레일링 30초(+{TRAILING_OFFSET_SEC}초) / v8_buy 60초(+{V8_BUY_OFFSET_SEC}초)")
     scheduler.add_job(
         run_v8_buy,
-        trigger=IntervalTrigger(seconds=60),
+        trigger=IntervalTrigger(seconds=60, start_date=_now + datetime.timedelta(seconds=60 + V8_BUY_OFFSET_SEC)),
         id="v8_buy", executor="trading", replace_existing=True,
     )
     scheduler.add_job(
         run_v8_exit,
-        trigger=IntervalTrigger(seconds=30),
+        trigger=IntervalTrigger(seconds=30, start_date=_now + datetime.timedelta(seconds=30 + V8_EXIT_OFFSET_SEC)),
         id="v8_exit", executor="trading", replace_existing=True,
     )
     # peak 갱신도 당일 확정 고가가 필요하므로 15:50 갱신분 뒤에 둔다(스크리닝보다 먼저).
@@ -631,6 +667,18 @@ def create_scheduler():
         replace_existing=True,
     )
 
+    # 2-3-0-1) 국장 공식 등락률·정규장 OHLCV (2026-11-29). pkl 일봉은 9/14부터 09:00~20:00 통합값(종가 = 20:00가)이라
+    # 키움 30분봉으로 그날 정규장 값과 기준가를 구해 pkl '등락률'·'정규장X비율'을 쓴다. 20:40 = 애프터마켓 봉이 다 나오고
+    # 2_finding(마지막 20:15 시작, 20:25쯤 끝)이 그날 등락률을 다시 쓴 뒤(여유 15분). 휴장일은 함수 안에서 건너뜀.
+    # 자세한 건 job/backfill_kr_official_close.py docstring(분봉 방식).
+    scheduler.add_job(
+        update_kr_regular_session,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=40),
+        id="kr_regular_session_2040",
+        executor="io",
+        replace_existing=True,
+    )
+
     # 2-3-1) 미장 데이터 파일 (pkl) 갱신 - 하루 1회 13:00
     # [2026-10-01] 11:00 -> 13:00 (사용자 요청). 미장 LGBM 예측(14:30)보다 앞이라 순서는 유지된다.
     # [2026-09-09] 장중 매시간(12~21시) -> 하루 1회로 변경. 최근 5일치만 받아 병합하되,
@@ -676,16 +724,16 @@ def create_scheduler():
     # )
 
     # 4-1) 국장 LightGBM 예측 (전 종목 공용 모델, 위 predict_stock_graph_scheduled와 별개 트랙).
-    #      월~금 17:30 — KRX 마감(15:30) 후에 돌아 그날 종가 봉으로 예측한다.
-    # [2026-09-21] 일~목 -> 월~금으로 변경. 기존 일요일 런은 마지막 봉이 금요일인데 결과물
-    #      날짜가 일요일(거래일도 아닌 날짜)이 됐고, 금요일 종가는 제 날짜로 잡히지 않았다.
-    #      월~금으로 바꾸면 매 거래일이 자기 날짜로 잡힌다. 휴장일(연 11~15일)에는 여전히
-    #      마지막 봉이 전 거래일이지만, job/multi_kor_stocks_lgbm.py가 날짜를 데이터에서
-    #      읽도록 같이 고쳤으므로(signal_date) 파일명은 항상 옳다.
+    # [2026-12-02] 17:30 -> 15:13(사용자 결정). 스크립트가 pykrx 재수집을 빼고 pkl만 읽게 바뀌어
+    #      15분 -> 약 2분 40초(12/01 데이터 실측 161초). 15:13 = 15:00 회차 2_finding(1회 10~12분,
+    #      15:10~15:12 완료)이 전 종목 오늘 캔들을 쓴 뒤 — 15:16쯤 끝나 15:20~15:30 동시호가에 종가로
+    #      살 수 있다. ⚠️ 장중 미완성 캔들로 예측한다(모델은 완성 캔들로 학습) — 검증 전.
+    #      휴장일은 스크립트가 스스로 건너뛴다(is_korean_stock_business_day).
+    # [2026-09-21] 일~목 -> 월~금으로 변경(일요일 런은 결과물 날짜가 틀렸다).
     scheduler.add_job(
         predict_kr_stocks_lgbm,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=17, minute=30),
-        id="predict_kr_stocks_lgbm_1730",
+        trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=13),
+        id="predict_kr_stocks_lgbm_1513",
         executor="cpu",
         replace_existing=True,
     )
@@ -701,19 +749,25 @@ def create_scheduler():
 
     # 4-3) LGBM 갤러리 차트 이어 그리기. 신호 당시엔 이후 주가를 알 수 없어 차트가 신호일에서
     #      끊기므로, 매일 다시 그려 "이어지는 마지막 신호 + 20거래일"까지 채운다. 이미 채워둔
-    #      차트는 사이드카의 chart_end를 보고 건너뛴다. 각 시장 예측 잡 직후에 돈다.
+    #      차트는 사이드카의 chart_end를 보고 건너뛴다. 그날 pkl이 최종값이 된 직후에 돈다.
+    # [2026-12-02] 미장 15:30 -> 14:35. 미장 pkl은 13:00 갱신 잡이 13:57에 끝내 이미 최종값이고,
+    #      예측 잡(14:30)이 재수집을 빼 2분이면 끝난다 — 그 직후에 그려 같은 폴더에 동시에 쓰지 않는다.
+    #      (소요 약 8분)
     scheduler.add_job(
         refresh_us_lgbm_gallery,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=30),
-        id="refresh_us_lgbm_gallery_1530",
+        trigger=CronTrigger(day_of_week="mon-fri", hour=14, minute=35),
+        id="refresh_us_lgbm_gallery_1435",
         executor="cpu",
         replace_existing=True,
     )
 
+    # [2026-12-02] 국장 18:30 -> 20:30. 국장 pkl 오늘 캔들은 2_finding 마지막 회차(20:15 시작, 최근
+    #      20:23~20:27 완료)가 20:00 종가까지 써야 최종값이다. 18:30엔 18:20 회차 값이라 애프터마켓이
+    #      덜 반영된 봉으로 그렸다. 20:40 정규장 백필은 비율 칸만 채워 OHLC와 무관. (소요 약 6분)
     scheduler.add_job(
         refresh_kr_lgbm_gallery,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=18, minute=30),  # 예측 잡과 동일하게 월~금
-        id="refresh_kr_lgbm_gallery_1830",
+        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=30),  # 예측 잡과 동일하게 월~금
+        id="refresh_kr_lgbm_gallery_2030",
         executor="cpu",
         replace_existing=True,
     )
@@ -762,47 +816,10 @@ def create_scheduler():
         replace_existing=True,
     )
 
-    # 3-0) 신호 재설계 병행검증(target='interest_v2') — find_stocks와 완전히 같은 빈도로,
-    # 분만 +4 오프셋(다른 쓰기/읽기 스케줄 어디에도 안 걸리는 자리). safe_replace_pickle에 걸린
-    # 상호배제 락 덕에 겹쳐도 데이터는 안전하지만, 굳이 겹쳐서 서로 대기시킬 필요는 없어 분리했다.
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute=4),
-        id="korea_open_0904_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute="24,44"),
-        id="0930_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour="10-19", minute="4,24,44"),
-        id="every_30min_1000_1530_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        find_stocks_advanced,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=19),
-        id="2000_find_stocks_advanced",
-        executor="io",
-        replace_existing=True,
-    )
-
-    # 3-0-1) find_stocks_advanced(v2)의 상대강도 밴드·신고가근접 컷 분기별 재보정
-    # (2026-09-02). pkl 재분석이라 몇 분 걸리고 장중일 필요가 없어 분기 첫날 새벽에 돈다.
-    scheduler.add_job(
-        recalibrate_v2_filters,
-        trigger=CronTrigger(month="1,4,7,10", day=1, hour=3, minute=0),
-        id="quarterly_recalibrate_v2_filters",
-        executor="io",
-        replace_existing=True,
-    )
+    # 3-0) [2026-11-29 제거] find_stocks_advanced(2_finding_stocks_advanced.py, target='interest_v2')와
+    #      분기별 recalibrate_v2_filters. 결과를 쓰는 곳이 관심종목 탭 'V2' 선택뿐인데 사용자가 안 본다고 함.
+    #      자동매매(fire/v8)·추천종목 v2는 안 쓴다. 20분마다 10분 넘게 돌며 v1과 같은 pkl 오늘 캔들을 중복으로 썼다.
+    #      되살리려면 git 이력에서 이 자리의 add_job 5개를 복원.
 
     # 3-0-2) find_stocks_with_increased_volume(v1)의 변동성 필터(ATR14_norm/오늘 고저폭) 컷
     # 3-0-2) find_stocks_with_increased_volume(v1)의 변동성 필터(ATR14_norm/오늘 고저폭) 컷
@@ -848,10 +865,21 @@ def create_scheduler():
     #     executor="io",
     #     replace_existing=True,
     # )
+    # 2026-11-29 v2 중단(사용자 결정): 'D10 종가매수 → 10거래일 뒤 시가 +15%' 기준 적중률이 9.8/12.4/12.8%로
+    # 기본 비율(7~11%)과 거의 차이가 없다(v3 21%). 근거: AutoSales low/d10_eval_rules.py, job/4_find_low_point_v3.py docstring.
+    # scheduler.add_job(
+    #     find_low_stocks_v2,
+    #     trigger=CronTrigger(day_of_week="mon-fri", hour="10-19", minute="6-59/10"),
+    #     id="hourly_1505_find_low_stocks_v2",
+    #     executor="io",
+    #     replace_existing=True,
+    # )
+    # 4-1) 저점매수 v3 (2026-11-29) — 종가매수용 1회 판정. pkl 갱신(15:10 시작, ~15:19 완료) 직후,
+    #      종가 동시호가(15:20~15:30) 안에 주문할 수 있게 15:20. 룰·근거: AutoSales job/4_find_low_point_v3.py
     scheduler.add_job(
-        find_low_stocks_v2,
-        trigger=CronTrigger(day_of_week="mon-fri", hour="10-19", minute="6-59/10"),
-        id="hourly_1505_find_low_stocks_v2",
+        find_low_stocks_v3,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=20),
+        id="daily_1520_find_low_stocks_v3",
         executor="io",
         replace_existing=True,
     )
@@ -891,28 +919,46 @@ def create_scheduler():
         replace_existing=True,
     )
 
-    # 18) 관심종목 추천 top15 (규칙기반 점수/라벨, 2026-09-08 추가) — 월~금 09:30~20:00, 5분마다.
-    #     회당 예선 20종목 외국인/기관 조회(키움 ka10059, 실계좌 자동매매와 같은 API 예산 공유)
-    #     + 최종 최대 15종목 뉴스 조회(토스)가 들어간다 — 트레이딩 쪽에서 429가 잦아지면 이
-    #     주기부터 의심할 것.
+    # 18) 관심종목 추천 top N(MAX_N, 2026-11-29 10→8. 화면은 15:20 회차로 확정) (규칙기반 점수/라벨, 2026-09-08 추가) — 월~금 09:30~20:30, 5분마다.
+    #     스케줄 정의는 interest_stock_picks.SCHEDULE_CRONS 한 곳(log_config()도 같은 값을 찍는다).
+    #     2026-11-16: 마지막 실행 20:55 -> 20:30(스냅샷 마지막 회차 20:15 이후엔 결과가 안 바뀜).
+    #     2026-11-14 v2: 전 종목 스냅샷(AutoSales 2_finding이 20분마다 기록) 기반 점수로 바뀌어
+    #     회당 최종 최대 10종목만 외국인/기관 조회(키움 ka10059, 실계좌 자동매매와 같은 API 예산
+    #     공유) + 뉴스 조회(토스)가 들어간다 — 트레이딩 쪽에서 429가 잦아지면 이 주기부터 의심할 것.
     #     2026-09-22: 시작 시각을 10:00 -> 09:30으로 당겼다. CronTrigger는 minute 필드가 시(hour)
     #     전체에 공통 적용돼 "9:30부터, 10시부터는 매 5분"을 한 트리거로 못 써서 잡을 둘로 쪼갰다
-    #     (9시대는 30,35,...,55분만, 10시부터는 기존과 동일하게 */5).
+    #     (9시대는 30,35,...,55분만, 10~19시는 */5, 20시는 0~30분).
+    from job.interest_stock_picks import SCHEDULE_CRONS as _PICKS_CRONS
+    for _suffix, _hour, _minute in _PICKS_CRONS:
+        scheduler.add_job(
+            run_interest_stock_picks,
+            trigger=CronTrigger(day_of_week="mon-fri", hour=_hour, minute=_minute),
+            id="interest_stock_picks" + ("_" + _suffix if _suffix else ""),
+            executor="io",
+            replace_existing=True,
+        )
+
+    # 19) 자동매수 대상(reserved) 체크 일괄 해제 — 평일 20:00 (2026-11-14 사용자 요청).
+    #     체크는 '그날 15:21 모의 fire 매수용'이라 다음 거래일까지 남기지 않는다. 주말에 체크한 건
+    #     월요일 15:21까지 유지된다(금요일 20:00 해제 후 다음 해제는 월요일 20:00).
     scheduler.add_job(
-        run_interest_stock_picks,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute="30-55/5"),
-        id="interest_stock_picks_early",
-        executor="io",
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        run_interest_stock_picks,
-        trigger=CronTrigger(day_of_week="mon-fri", hour="10-20", minute="*/5"),
-        id="interest_stock_picks",
+        clear_reserved_stocks_daily,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=0),
+        id="clear_reserved_stocks_daily",
         executor="io",
         replace_existing=True,
     )
 
+    # 20) 거래대금 낮은 즐겨찾기 해제 — 평일 21:00 (2026-12-02 사용자 요청).
+    #     오늘 거래대금 10억 이하 AND 직전 5거래일 평균 20억 이하. 20:40 정규장 공식값 반영 이후라 pkl이 확정된 뒤다.
+    scheduler.add_job(
+        cleanup_low_volume_favorites,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=21, minute=0),
+        id="cleanup_low_volume_favorites",
+        executor="io",
+        replace_existing=True,
+    )
+    log_favorite_cleanup_config()
 
     ####################################################################
 
